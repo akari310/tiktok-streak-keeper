@@ -95,9 +95,10 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
   const cli = parseCliArgs(argv);
 
   const friendsFile = path.resolve(rootDir, process.env.FRIENDS_FILE || "friends.txt");
+  const singleUser = cli.user || normalizeUsername(process.env.TARGET_USER);
   let targets = [];
-  if (cli.user) {
-    targets = [cli.user];
+  if (singleUser) {
+    targets = [singleUser];
   } else if (process.env.FRIENDS_LIST && process.env.FRIENDS_LIST.trim()) {
     const seen = new Set();
     for (const part of process.env.FRIENDS_LIST.split(/[,\n]/)) {
