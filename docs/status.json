@@ -2,10 +2,10 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
     "date": "2026-12-06",
-    "at": "2026-12-06T06:17:31.562Z",
+    "at": "2026-12-06T07:27:06.823Z",
     "mode": "github-actions",
     "outcome": "auth_expired",
-    "durationMs": 6801,
+    "durationMs": 4586,
     "counts": {
       "total": 8,
       "sent": 0,
@@ -13,7 +13,7 @@
       "failed": 0,
       "notFound": 0
     },
-    "error": "TikTok session blocked or expired (auth_expired) — screenshot: /home/runner/work/tiktok-streak-keeper/tiktok-streak-keeper/artifacts/auth_expired-1796537851478.png"
+    "error": "TikTok session blocked or expired (auth_expired) — screenshot: /home/runner/work/tiktok-streak-keeper/tiktok-streak-keeper/artifacts/auth_expired-1796542026756.png"
   },
   "friends": {
     "id_dab16d2ad771": {
@@ -36,7 +36,7 @@
       "failed": 0,
       "notFound": 0,
       "total": 8,
-      "updatedAt": "2026-12-06T06:17:31.562Z"
+      "updatedAt": "2026-12-06T07:27:06.823Z"
     }
   ]
 }
