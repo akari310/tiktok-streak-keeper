@@ -124,6 +124,7 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
   return {
     rootDir,
     mode: cli.mode,
+    isSingleTarget: Boolean(singleUser),
     dryRun: cli.dryRun ?? parseBool(process.env.DRY_RUN, false),
     force: cli.force || parseBool(process.env.FORCE_SEND, false),
     scanAll: cli.all,

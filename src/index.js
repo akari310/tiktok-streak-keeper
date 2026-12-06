@@ -90,6 +90,7 @@ async function main() {
       counts,
       durationMs,
       error: runResult.error,
+      isSingleTarget: config.isSingleTarget,
     });
     history.save();
   }

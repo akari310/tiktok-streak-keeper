@@ -86,8 +86,13 @@ export class StreakHistory {
     };
   }
 
-  recordRun({ mode, outcome, counts, durationMs, error = null, now = new Date() }) {
+  recordRun({ mode, outcome, counts, durationMs, error = null, isSingleTarget = false, now = new Date() }) {
     const today = getTodayKey(this.timezone, now);
+    const existingIdx = this.data.dailySummary.findIndex((d) => d.date === today);
+    const prevSummary = existingIdx !== -1 ? this.data.dailySummary[existingIdx] : null;
+    const preserveFullDay =
+      Boolean(isSingleTarget && outcome === "ok" && prevSummary && prevSummary.total > counts.total);
+
     this.data.timezone = this.timezone;
     this.data.lastRun = {
       date: today,
@@ -95,11 +100,23 @@ export class StreakHistory {
       mode,
       outcome,
       durationMs,
-      counts,
+      counts: preserveFullDay
+        ? {
+            total: prevSummary.total,
+            sent: prevSummary.sent,
+            skipped: prevSummary.skipped,
+            failed: prevSummary.failed,
+            notFound: prevSummary.notFound,
+          }
+        : counts,
       error,
     };
 
-    const existingIdx = this.data.dailySummary.findIndex((d) => d.date === today);
+    if (preserveFullDay) {
+      this.data.dailySummary[existingIdx].updatedAt = now.toISOString();
+      return;
+    }
+
     const summaryEntry = {
       date: today,
       outcome,

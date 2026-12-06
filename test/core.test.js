@@ -96,6 +96,25 @@ test("StreakHistory deduplicates same-day sends and supports username masking", 
   assert.equal(reloaded.data.friends[key].display, maskUsername("friend_abc"));
   assert.equal(getTodayKey("Asia/Ho_Chi_Minh", fixedNow), "2026-12-06");
 
+  // Full-day 8/8 summary stays intact after an ok single-user test run
+  reloaded.recordRun({
+    mode: "local",
+    outcome: "ok",
+    counts: { total: 8, sent: 8, skipped: 0, failed: 0, notFound: 0 },
+    durationMs: 2000,
+    now: fixedNow,
+  });
+  reloaded.recordRun({
+    mode: "github-actions",
+    outcome: "ok",
+    counts: { total: 1, sent: 1, skipped: 0, failed: 0, notFound: 0 },
+    durationMs: 900,
+    isSingleTarget: true,
+    now: fixedNow,
+  });
+  assert.equal(reloaded.data.lastRun.counts.total, 8);
+  assert.equal(reloaded.data.dailySummary[0].total, 8);
+
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
