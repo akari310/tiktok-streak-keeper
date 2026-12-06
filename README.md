@@ -1,4 +1,18 @@
-# 🔥 TikTok Streak Keeper
+<div align="center">
+  <img src="docs/logo.png" alt="TikTok Streak Keeper logo" width="92" height="92" />
+
+  <h1>TikTok Streak Keeper</h1>
+
+  <p><strong>Bot giữ chuỗi TikTok gọn nhẹ dùng Playwright (Node.js)</strong></p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Node.js-Playwright-2ea043?style=flat-square&logo=node.js&logoColor=white" alt="Node.js & Playwright" />
+    <img src="https://img.shields.io/badge/Automation-GitHub%20Actions-2088FF?style=flat-square&logo=github-actions&logoColor=white" alt="GitHub Actions" />
+    <img src="https://img.shields.io/badge/Alerts-Discord%20%2F%20Telegram-ff2d55?style=flat-square" alt="Alerts" />
+  </p>
+</div>
+
+---
 
 Bot giữ chuỗi TikTok gọn nhẹ dùng **Playwright (Node.js)**, hỗ trợ:
 - **Duyệt hộp thư 1 lần (`O(n)`)**: không tải lại inbox hay click lặp lại từng người như các script Selenium cũ.
