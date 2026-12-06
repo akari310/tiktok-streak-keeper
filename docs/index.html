@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TikTok Streak Keeper — Status</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
   <style>
     :root {
       --bg: #0b0e14;
@@ -34,7 +36,16 @@
       gap: 12px;
       margin-bottom: 24px;
     }
-    h1 { margin: 0; font-size: 1.5rem; display: flex; align-items: center; gap: 8px; }
+    h1 { margin: 0; font-size: 1.5rem; display: flex; align-items: center; gap: 10px; }
+    .header-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      object-fit: cover;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border);
+    }
     .badge {
       display: inline-block;
       padding: 4px 12px;
@@ -108,7 +119,7 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>🔥 TikTok Streak Keeper</h1>
+        <h1><img src="logo.png" alt="" class="header-logo" /> TikTok Streak Keeper</h1>
         <div class="muted" id="last-run">Đang tải dữ liệu...</div>
       </div>
       <span class="badge" id="health-badge">Đang kiểm tra</span>
