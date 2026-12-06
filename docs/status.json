@@ -2,18 +2,18 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
     "date": "2026-12-06",
-    "at": "2026-12-06T07:27:06.823Z",
-    "mode": "github-actions",
-    "outcome": "auth_expired",
-    "durationMs": 4586,
+    "at": "2026-12-06T07:28:55.185Z",
+    "mode": "manual",
+    "outcome": "ok",
+    "durationMs": 0,
     "counts": {
       "total": 8,
-      "sent": 0,
-      "skipped": 1,
+      "sent": 8,
+      "skipped": 0,
       "failed": 0,
       "notFound": 0
     },
-    "error": "TikTok session blocked or expired (auth_expired) — screenshot: /home/runner/work/tiktok-streak-keeper/tiktok-streak-keeper/artifacts/auth_expired-1796542026756.png"
+    "error": null
   },
   "friends": {
     "id_dab16d2ad771": {
@@ -25,18 +25,88 @@
       "lastStatus": "sent",
       "totalSentCount": 1,
       "error": null
+    },
+    "id_7a2eae798771": {
+      "display": "kh***ca",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.183Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.183Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
+    },
+    "id_0e198f7845f5": {
+      "display": "ho***zz",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.183Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.183Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
+    },
+    "id_13805337709f": {
+      "display": "ng***08",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.184Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.184Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
+    },
+    "id_eeb936d16ea0": {
+      "display": "_.***__",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.184Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.184Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
+    },
+    "id_087b00e07f83": {
+      "display": "_h***09",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.184Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.184Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
+    },
+    "id_b51988cf323d": {
+      "display": "he***in",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.185Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.185Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
+    },
+    "id_acfe8450840b": {
+      "display": "h**l",
+      "lastAttemptDate": "2026-12-06",
+      "lastAttemptAt": "2026-12-06T07:28:55.185Z",
+      "lastSentDate": "2026-12-06",
+      "lastSentAt": "2026-12-06T07:28:55.185Z",
+      "lastStatus": "sent",
+      "totalSentCount": 1,
+      "error": null
     }
   },
   "dailySummary": [
     {
       "date": "2026-12-06",
-      "outcome": "auth_expired",
-      "sent": 0,
-      "skipped": 1,
+      "outcome": "ok",
+      "sent": 8,
+      "skipped": 0,
       "failed": 0,
       "notFound": 0,
       "total": 8,
-      "updatedAt": "2026-12-06T07:27:06.823Z"
+      "updatedAt": "2026-12-06T07:28:55.185Z"
     }
   ]
 }

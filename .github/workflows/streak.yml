@@ -2,8 +2,8 @@ name: TikTok Streak Keeper
 
 on:
   schedule:
-    # 08:00 & 20:00 ICT (UTC+7) — chạy 2 lần/ngày để lần 2 bù nếu lần 1 gặp lỗi mạng
-    - cron: "0 1,13 * * *"
+    # 03:00 sáng ICT (UTC+7) = 20:00 UTC hôm trước
+    - cron: "0 20 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
