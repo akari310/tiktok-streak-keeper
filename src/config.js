@@ -142,6 +142,7 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
     delayMax,
     typingDelayMs: Math.max(10, Number(process.env.TYPING_DELAY_MS || 65)),
     maxScrolls: Math.max(1, cli.maxScrolls || Number(process.env.MAX_SCROLLS || 8)),
+    maxRunMs: Math.max(30, Number(process.env.MAX_RUN_SECONDS || 300)) * 1000,
     timezone: process.env.TIMEZONE || "Asia/Ho_Chi_Minh",
     language: process.env.LANGUAGE || "vi",
     maskUsernames: parseBool(process.env.MASK_USERNAMES, false),

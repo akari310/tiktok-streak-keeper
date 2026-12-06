@@ -348,11 +348,17 @@ async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
 }
 
 async function clickConversationSafely(page, root, item) {
-  await item.scrollIntoViewIfNeeded({ timeout: 1000 }).catch(() => {});
+  // Rows can be lazily rendered / outside the sidebar viewport: center them via DOM first.
   await item
-    .click({ timeout: 2000 })
-    .catch(() => item.click({ force: true, timeout: 2000 }));
-  await page.waitForTimeout(550);
+    .evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }), undefined, { timeout: 1500 })
+    .catch(() => {});
+  try {
+    await item.click({ timeout: 2000 });
+  } catch {
+    // Native DOM click does not depend on Playwright's viewport actionability checks.
+    await item.evaluate((el) => el.click(), undefined, { timeout: 1500 });
+  }
+  await page.waitForTimeout(450);
 
   // Close Story modal if an avatar ring was triggered accidentally
   const storyClose = page
@@ -395,10 +401,48 @@ async function isConversationVisible(item) {
   return item.isVisible().catch(() => false);
 }
 
+function normNick(value) {
+  return String(value || "")
+    .replace(/[\u2066-\u2069\u200e\u200f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+async function readConversationNicks(convLoc) {
+  const raw = await convLoc
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const txt = (el.innerText || el.textContent || "").trim();
+        if (txt) return txt;
+        return Array.from(el.querySelectorAll("img[alt]"))
+          .map((img) => img.alt)
+          .join("")
+          .trim();
+      })
+    )
+    .catch(() => []);
+  return raw.map(normNick);
+}
+
+async function waitForChatIdentity(root, expectedNick, prevKey, isDup) {
+  let last = { username: null, nickname: null };
+  for (let i = 0; i < 16; i++) {
+    last = await extractActiveChatIdentity(root);
+    const key = last.username || last.nickname;
+    const nickOk = !expectedNick || (last.nickname && normNick(last.nickname) === expectedNick);
+    if (key && nickOk && (!isDup || key !== prevKey)) {
+      return { ...last, matched: true };
+    }
+    await root.waitForTimeout(150);
+  }
+  return { ...last, matched: false };
+}
+
 export async function runSendStreaks(config, targetsToSend, history) {
   const results = [];
   const pending = new Set(targetsToSend.map(normalizeUsername));
-  const seenChats = new Set();
+  const trace = process.env.TRACE === "1";
+  const labelOf = (name) => (config.maskUsernames ? maskUsername(name) : name);
 
   const session = await openBrowserSession(config, { injectCookies: true });
   try {
@@ -415,29 +459,51 @@ export async function runSendStreaks(config, targetsToSend, history) {
     }
 
     const root = ready.root;
+    const identified = new Map(); // normalized sidebar nickname -> resolved chat key
+    const attempts = new Map();
+    const deadline = Date.now() + config.maxRunMs;
     let prevKey = null;
+    let scrolls = 0;
+    let idlePasses = 0;
 
-    for (let round = 0; round <= config.maxScrolls && pending.size > 0; round++) {
+    while (pending.size > 0 && Date.now() < deadline) {
       const convLoc = await getConversationLocator(root);
-      const count = await convLoc.count().catch(() => 0);
-      console.log(`[INBOX] Round ${round}: ${count} items, ${pending.size} targets remaining`);
+      const nicks = await readConversationNicks(convLoc);
+      const dupCount = new Map();
+      for (const n of nicks) if (n) dupCount.set(n, (dupCount.get(n) || 0) + 1);
 
-      for (let idx = 0; idx < count && pending.size > 0; idx++) {
-        const item = convLoc.nth(idx);
-        if (!(await isConversationVisible(item))) continue;
+      console.log(
+        `[INBOX] ${nicks.length} items, ${pending.size} targets remaining (scroll ${scrolls}/${config.maxScrolls})`
+      );
 
-        const itemPreview = (await item.innerText({ timeout: 1000 }).catch(() => "")).trim();
-        const firstLine = (itemPreview.split("\n")[0] || "").trim();
-        const fingerprint = `${idx}:${firstLine}`;
-        if (seenChats.has(fingerprint)) continue;
-        seenChats.add(fingerprint);
+      let acted = false;
+      let clickedAny = false;
 
+      for (let idx = 0; idx < nicks.length && pending.size > 0; idx++) {
+        const nick = nicks[idx];
+        if (!nick) continue;
+
+        const isDup = dupCount.get(nick) > 1;
+        if (!isDup && identified.has(nick)) continue; // already resolved, not a pending target
+
+        const attemptKey = isDup ? `${nick}@${idx}` : nick;
+        const tries = attempts.get(attemptKey) || 0;
+        if (tries >= 2) continue;
+        attempts.set(attemptKey, tries + 1);
+
+        clickedAny = true;
         try {
-          await clickConversationSafely(session.page, root, item);
+          await clickConversationSafely(session.page, root, convLoc.nth(idx));
 
-          const identity = await waitForActiveChatIdentity(root, prevKey);
-          const currentKey = identity.username || identity.nickname;
-          if (currentKey) prevKey = currentKey;
+          const identity = await waitForChatIdentity(root, nick, prevKey, isDup);
+          const key = identity.username || identity.nickname;
+          if (trace) {
+            console.log(`[TRACE] #${idx} ${labelOf(nick)} -> ${key ? labelOf(key) : "?"} matched=${identity.matched}`);
+          }
+          if (!key) continue;
+          if (!identity.matched && key === prevKey) continue; // stale header, retry later
+          prevKey = key;
+          if (identity.matched && !isDup) identified.set(nick, key);
 
           const matchedTarget =
             (identity.username && pending.has(identity.username) && identity.username) ||
@@ -461,38 +527,50 @@ export async function runSendStreaks(config, targetsToSend, history) {
             history.recordFriendResult(matchedTarget, "failed", msgErr);
             results.push({ username: matchedTarget, status: "failed", error: msgErr });
             pending.delete(matchedTarget);
-            continue;
+            acted = true;
+            break;
           }
 
-          const label = config.maskUsernames ? maskUsername(matchedTarget) : matchedTarget;
           const message = pickRandomMessage(config.messagePool);
           if (config.dryRun) {
-            console.log(`[DRY-RUN] Would send to ${label}: ${message}`);
+            console.log(`[DRY-RUN] Would send to ${labelOf(matchedTarget)}: ${message}`);
             results.push({ username: matchedTarget, status: "dry_run" });
             pending.delete(matchedTarget);
-            continue;
+            acted = true;
+            break;
           }
 
           await typeAndSendMessage(session.page, root, inputLoc, message, config.typingDelayMs);
           history.recordFriendResult(matchedTarget, "sent", null);
           results.push({ username: matchedTarget, status: "sent" });
           pending.delete(matchedTarget);
-          console.log(`[SENT] ${label} <- ${message}`);
+          if (!isDup) identified.set(nick, key);
+          console.log(`[SENT] ${labelOf(matchedTarget)} <- ${message}`);
+          acted = true;
 
           if (pending.size > 0) {
             const waitMs = randomDelayMs(config.delayMin, config.delayMax);
             console.log(`[WAIT] ${(waitMs / 1000).toFixed(1)}s before next target...`);
             await session.page.waitForTimeout(waitMs);
           }
+          break; // inbox reorders after a send: re-read the list from the top
         } catch (err) {
-          console.warn(`[WARN] Error processing conversation #${idx}: ${err.message}`);
+          console.warn(`[WARN] Error processing conversation #${idx}: ${String(err.message).split("\n")[0]}`);
         }
       }
 
-      if (pending.size > 0 && round < config.maxScrolls) {
-        await scrollSidebar(root);
-        await session.page.waitForTimeout(1200);
+      if (pending.size === 0) break;
+      if (acted) {
+        idlePasses = 0;
+        continue;
       }
+
+      idlePasses = clickedAny ? 0 : idlePasses + 1;
+      if (idlePasses >= 2 || scrolls >= config.maxScrolls) break;
+
+      scrolls += 1;
+      await scrollSidebar(root);
+      await session.page.waitForTimeout(1200);
     }
 
     for (const missing of pending) {
@@ -500,8 +578,7 @@ export async function runSendStreaks(config, targetsToSend, history) {
         history.recordFriendResult(missing, "not_found", "Conversation not found in inbox");
       }
       results.push({ username: missing, status: "not_found", error: "Not found in inbox" });
-      const missLabel = config.maskUsernames ? maskUsername(missing) : missing;
-      console.warn(`[MISS] ${missLabel} not found within ${config.maxScrolls} scroll rounds.`);
+      console.warn(`[MISS] ${labelOf(missing)} not found after ${scrolls} scroll rounds.`);
     }
 
     const hasFailures = results.some((r) => r.status === "failed" || r.status === "not_found");

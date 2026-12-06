@@ -88,7 +88,14 @@ jobs:
           git add docs/status.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(status): update streak status [skip ci]"
-            git push
+            # Remote may move during a run (manual pushes): rebase then retry.
+            for attempt in 1 2 3; do
+              if git pull --rebase origin main && git push origin HEAD:main; then
+                break
+              fi
+              echo "push attempt $attempt failed, retrying..."
+              sleep 3
+            done
           fi
 
       - name: Upload failure screenshots
