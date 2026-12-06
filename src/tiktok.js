@@ -1,0 +1,660 @@
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline/promises";
+import { chromium } from "playwright";
+import { loadAllCookies, saveCookiesToFile } from "./cookies.js";
+import { maskUsername } from "./history.js";
+import {
+  normalizeUsername,
+  parseSelectionIndices,
+  pickRandomMessage,
+  randomDelayMs,
+} from "./config.js";
+
+const STEALTH_INIT_SCRIPT = () => {
+  Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+  if (!window.chrome) {
+    window.chrome = { runtime: {}, loadTimes: () => {}, csi: () => {}, app: {} };
+  }
+};
+
+const CONVERSATION_SELECTORS = [
+  '[data-e2e="dm-new-conversation-nickname"]',
+  '[class*="PInfoNickname"]',
+  '[data-e2e="conversation-item"]',
+  '[data-e2e="chat-list-item"]',
+  '[data-e2e="chat-item"]',
+  'div[class*="DivItemWrapper"]',
+  'ul[class*="chat"] > li',
+];
+
+const INPUT_SELECTORS = [
+  'div.public-DraftEditor-content[contenteditable="true"]',
+  'div[contenteditable="true"][role="textbox"]',
+  '[data-e2e="chat-input"] [contenteditable="true"]',
+  'div[contenteditable="true"]',
+];
+
+const CAPTCHA_SELECTORS = [
+  "#captcha-verify-image",
+  '[class*="captcha_verify"]',
+  'iframe[src*="captcha"]',
+  '[data-e2e="captcha"]',
+];
+
+export async function openBrowserSession(config, { injectCookies = true } = {}) {
+  const launchOpts = {
+    headless: config.headless,
+    args: [
+      "--disable-blink-features=AutomationControlled",
+      "--disable-notifications",
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+    ],
+  };
+  if (config.chromeChannel) {
+    launchOpts.channel = config.chromeChannel;
+  }
+
+  const contextOpts = {
+    viewport: { width: 1280, height: 800 },
+    locale: config.language === "vi" ? "vi-VN" : "en-US",
+    timezoneId: config.timezone,
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+  };
+
+  let browser = null;
+  let context = null;
+
+  if (config.persistentProfileDir) {
+    fs.mkdirSync(config.persistentProfileDir, { recursive: true });
+    context = await chromium.launchPersistentContext(config.persistentProfileDir, {
+      ...launchOpts,
+      ...contextOpts,
+    });
+  } else {
+    browser = await chromium.launch(launchOpts);
+    context = await browser.newContext(contextOpts);
+  }
+
+  await context.addInitScript(STEALTH_INIT_SCRIPT);
+
+  if (injectCookies) {
+    const cookies = loadAllCookies({
+      cookiesJson: config.credentials.cookiesJson,
+      sessionId: config.credentials.sessionId,
+      cookieRaw: config.credentials.cookieRaw,
+      cookiesFile: config.cookiesFile,
+    });
+    if (cookies.length > 0) {
+      await context.addCookies(cookies);
+    }
+  }
+
+  const page = context.pages()[0] || (await context.newPage());
+  page.setDefaultTimeout(12000);
+
+  return {
+    context,
+    page,
+    async close() {
+      const cleanup = (async () => {
+        await context.close().catch(() => {});
+        if (browser) await browser.close().catch(() => {});
+      })();
+      await Promise.race([
+        cleanup,
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    },
+  };
+}
+
+async function saveFailureScreenshot(page, artifactsDir, name) {
+  try {
+    fs.mkdirSync(artifactsDir, { recursive: true });
+    const file = path.join(artifactsDir, `${name}-${Date.now()}.png`);
+    await page.screenshot({ path: file, fullPage: false });
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+async function hasCaptcha(page) {
+  for (const sel of CAPTCHA_SELECTORS) {
+    const count = await page.locator(sel).count().catch(() => 0);
+    if (count > 0) {
+      const visible = await page.locator(sel).first().isVisible().catch(() => false);
+      if (visible) return true;
+    }
+  }
+  return false;
+}
+
+async function dismissModals(root) {
+  try {
+    const modal = root.locator('div[class*="_TUXModal-wrapper"], div[role="dialog"]');
+    if ((await modal.count()) > 0 && (await modal.first().isVisible().catch(() => false))) {
+      const dismissBtn = modal
+        .first()
+        .locator('button:has-text("Not now"), button:has-text("Để sau"), button:has-text("Close"), button[aria-label="Close"]')
+        .first();
+      if ((await dismissBtn.count()) > 0) {
+        await dismissBtn.click().catch(() => {});
+        await root.waitForTimeout(400);
+      } else {
+        await root.page().keyboard.press("Escape").catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore non-blocking modal dismissal errors
+  }
+}
+
+async function getInboxRoot(page) {
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame()) continue;
+    const url = frame.url() || "";
+    if (url.includes("messages") || url.includes("im")) {
+      return frame;
+    }
+  }
+  return page.mainFrame();
+}
+
+async function waitForInboxReady(page) {
+  const url = `https://www.tiktok.com/messages?lang=${encodeURIComponent(page._lang || "vi")}`;
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+  await page.waitForTimeout(3500);
+
+  if (page.url().includes("/login")) {
+    return { ok: false, reason: "auth_expired" };
+  }
+  if (await hasCaptcha(page)) {
+    return { ok: false, reason: "captcha_blocked" };
+  }
+
+  const root = await getInboxRoot(page);
+  await dismissModals(root);
+
+  const cookies = await page.context().cookies("https://www.tiktok.com");
+  const hasSession = cookies.some((c) => c.name === "sessionid" || c.name === "sessionid_ss");
+  if (!hasSession) {
+    return { ok: false, reason: "auth_expired" };
+  }
+
+  // Wait up to 8s for real conversation rows to hydrate (avoid exiting on single skeleton node)
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    for (const sel of CONVERSATION_SELECTORS) {
+      const count = await root.locator(sel).count().catch(() => 0);
+      if (count >= 2) {
+        await page.waitForTimeout(800);
+        return { ok: true, root };
+      }
+    }
+    await page.waitForTimeout(400);
+  }
+
+  if (page.url().includes("/login")) {
+    return { ok: false, reason: "auth_expired" };
+  }
+  if (await hasCaptcha(page)) {
+    return { ok: false, reason: "captcha_blocked" };
+  }
+
+  return { ok: true, root };
+}
+
+async function getConversationLocator(root) {
+  let best = null;
+  let bestCount = 0;
+  for (const sel of CONVERSATION_SELECTORS) {
+    const loc = root.locator(sel);
+    const cnt = await loc.count().catch(() => 0);
+    if (cnt > bestCount) {
+      best = loc;
+      bestCount = cnt;
+    }
+  }
+  return best || root.locator(CONVERSATION_SELECTORS[0]);
+}
+
+async function extractActiveChatIdentity(root) {
+  const info = await root.evaluate(() => {
+    const extractFromText = (txt) => {
+      const m = String(txt || "").match(/@([a-zA-Z0-9._-]+)/);
+      return m ? m[1].toLowerCase() : null;
+    };
+
+    const isInsideSidebarOrNav = (el) =>
+      Boolean(
+        el.closest(
+          'nav, [class*="ChatList"], [class*="chat-list"], [data-e2e="chat-list"], [data-e2e="conversation-list"], [data-e2e="nav-profile"], [class*="SideNav"]'
+        )
+      );
+
+    const isRightHeaderVisible = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.left >= window.innerWidth * 0.25 && r.top <= window.innerHeight * 0.35;
+    };
+
+    const readLinkHandle = (link) => {
+      const fromText = extractFromText(link.textContent);
+      if (fromText) return fromText;
+      const href = link.getAttribute("href") || "";
+      if (!href.includes("/video/") && !href.includes("/photo/")) {
+        const m = href.match(/\/@([a-zA-Z0-9._-]+)(?:[?#/]|$)/);
+        if (m && !/^\d+$/.test(m[1])) return m[1].toLowerCase();
+      }
+      return null;
+    };
+
+    const chatHeaders = document.querySelectorAll(
+      '[class*="DivChatHeader"], [data-e2e="chat-header"], div[class*="ChatRoomHeader"]'
+    );
+    for (const chatHeader of chatHeaders) {
+      const uidEl = chatHeader.querySelector('[class*="PUniqueId"]');
+      const nickEl = chatHeader.querySelector('[class*="PNickname"]');
+      let username = uidEl ? extractFromText(uidEl.textContent) : null;
+      if (!username) {
+        for (const link of chatHeader.querySelectorAll('a[href*="/@"]')) {
+          username = readLinkHandle(link);
+          if (username) break;
+        }
+      }
+      if (!username) username = extractFromText(chatHeader.textContent);
+      const nickname = nickEl ? (nickEl.textContent || "").trim() : null;
+      if (username || nickname) {
+        return { username, nickname };
+      }
+    }
+
+    for (const link of document.querySelectorAll('a[href*="/@"]')) {
+      if (isInsideSidebarOrNav(link) || !isRightHeaderVisible(link)) continue;
+      const h = readLinkHandle(link);
+      if (h) return { username: h, nickname: null };
+    }
+    return { username: null, nickname: null };
+  });
+
+  return {
+    username: info?.username ? normalizeUsername(info.username) : null,
+    nickname: info?.nickname ? normalizeUsername(info.nickname) : null,
+  };
+}
+
+async function waitForActiveChatIdentity(root, prevKey = null) {
+  for (let i = 0; i < 6; i++) {
+    const id = await extractActiveChatIdentity(root);
+    const key = id.username || id.nickname;
+    if (key && key !== prevKey) return id;
+    await root.waitForTimeout(150);
+  }
+  return extractActiveChatIdentity(root);
+}
+
+async function findChatInput(root) {
+  for (const sel of INPUT_SELECTORS) {
+    const loc = root.locator(sel).first();
+    if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
+      return loc;
+    }
+  }
+  return null;
+}
+
+async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
+  await inputLoc.click();
+  await page.waitForTimeout(200);
+
+  for (const ch of text) {
+    if (ch.codePointAt(0) > 0xffff) {
+      await page.keyboard.insertText(ch);
+    } else {
+      await page.keyboard.type(ch, { delay: Math.round(typingDelayMs * (0.6 + Math.random() * 0.8)) });
+    }
+  }
+
+  await page.waitForTimeout(350);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1000);
+
+  const isCleared = async () => {
+    const remaining = await inputLoc.innerText().catch(() => "");
+    return !remaining || remaining.trim() === "";
+  };
+
+  if (!(await isCleared())) {
+    await page.keyboard.press("Control+Enter").catch(() => {});
+    await page.waitForTimeout(1000);
+  }
+
+  if (!(await isCleared())) {
+    const sendBtn = root
+      .locator('[data-e2e="chat-send-btn"], button[class*="send"]')
+      .first();
+    if ((await sendBtn.count().catch(() => 0)) > 0 && (await sendBtn.isVisible().catch(() => false))) {
+      await sendBtn.click().catch(() => {});
+      await page.waitForTimeout(1000);
+    }
+  }
+
+  if (!(await isCleared())) {
+    throw new Error("Message remained in input box after Enter, Ctrl+Enter, and Send button");
+  }
+}
+
+async function clickConversationSafely(page, root, item) {
+  await item.scrollIntoViewIfNeeded({ timeout: 1000 }).catch(() => {});
+  await item
+    .click({ timeout: 2000 })
+    .catch(() => item.click({ force: true, timeout: 2000 }));
+  await page.waitForTimeout(550);
+
+  // Close Story modal if an avatar ring was triggered accidentally
+  const storyClose = page
+    .locator('[data-e2e="story-close"], div[class*="StoryModal"] button[aria-label="Close"]')
+    .first();
+  if ((await storyClose.count().catch(() => 0)) > 0 && (await storyClose.isVisible().catch(() => false))) {
+    await storyClose.click({ timeout: 2000 }).catch(() => page.keyboard.press("Escape"));
+    await page.waitForTimeout(400);
+    await dismissModals(root);
+  }
+}
+
+async function scrollSidebar(root) {
+  await root.evaluate(() => {
+    const nick = document.querySelector('[class*="PInfoNickname"]');
+    let cur = nick?.parentElement;
+    while (cur && cur !== document.body) {
+      if (cur.scrollHeight > cur.clientHeight + 20) {
+        cur.scrollTop += 500;
+        return;
+      }
+      cur = cur.parentElement;
+    }
+
+    const candidates = document.querySelectorAll(
+      'div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"]'
+    );
+    let scrolled = false;
+    candidates.forEach((el) => {
+      if (el.scrollHeight > el.clientHeight) {
+        el.scrollTop += 500;
+        scrolled = true;
+      }
+    });
+    if (!scrolled) window.scrollBy(0, 500);
+  });
+}
+
+async function isConversationVisible(item) {
+  return item.isVisible().catch(() => false);
+}
+
+export async function runSendStreaks(config, targetsToSend, history) {
+  const results = [];
+  const pending = new Set(targetsToSend.map(normalizeUsername));
+  const seenChats = new Set();
+
+  const session = await openBrowserSession(config, { injectCookies: true });
+  try {
+    session.page._lang = config.language;
+    const ready = await waitForInboxReady(session.page);
+    if (!ready.ok) {
+      const screenshot = await saveFailureScreenshot(session.page, config.artifactsDir, ready.reason);
+      return {
+        outcome: ready.reason,
+        error: `TikTok session blocked or expired (${ready.reason})${screenshot ? ` — screenshot: ${screenshot}` : ""}`,
+        screenshotPath: screenshot,
+        results,
+      };
+    }
+
+    const root = ready.root;
+    let prevKey = null;
+
+    for (let round = 0; round <= config.maxScrolls && pending.size > 0; round++) {
+      const convLoc = await getConversationLocator(root);
+      const count = await convLoc.count().catch(() => 0);
+      console.log(`[INBOX] Round ${round}: ${count} items, ${pending.size} targets remaining`);
+
+      for (let idx = 0; idx < count && pending.size > 0; idx++) {
+        const item = convLoc.nth(idx);
+        if (!(await isConversationVisible(item))) continue;
+
+        const itemPreview = (await item.innerText({ timeout: 1000 }).catch(() => "")).trim();
+        const firstLine = (itemPreview.split("\n")[0] || "").trim();
+        const fingerprint = `${idx}:${firstLine}`;
+        if (seenChats.has(fingerprint)) continue;
+        seenChats.add(fingerprint);
+
+        try {
+          await clickConversationSafely(session.page, root, item);
+
+          const identity = await waitForActiveChatIdentity(root, prevKey);
+          const currentKey = identity.username || identity.nickname;
+          if (currentKey) prevKey = currentKey;
+
+          const matchedTarget =
+            (identity.username && pending.has(identity.username) && identity.username) ||
+            (identity.nickname && pending.has(identity.nickname) && identity.nickname) ||
+            null;
+          if (!matchedTarget) continue;
+
+          if (await hasCaptcha(session.page)) {
+            const shot = await saveFailureScreenshot(session.page, config.artifactsDir, "captcha");
+            return {
+              outcome: "captcha_blocked",
+              error: `CAPTCHA triggered during chat open${shot ? ` — screenshot: ${shot}` : ""}`,
+              screenshotPath: shot,
+              results,
+            };
+          }
+
+          const inputLoc = await findChatInput(root);
+          if (!inputLoc) {
+            const msgErr = "Chat input box not found (cannot message or restricted)";
+            history.recordFriendResult(matchedTarget, "failed", msgErr);
+            results.push({ username: matchedTarget, status: "failed", error: msgErr });
+            pending.delete(matchedTarget);
+            continue;
+          }
+
+          const label = config.maskUsernames ? maskUsername(matchedTarget) : matchedTarget;
+          const message = pickRandomMessage(config.messagePool);
+          if (config.dryRun) {
+            console.log(`[DRY-RUN] Would send to ${label}: ${message}`);
+            results.push({ username: matchedTarget, status: "dry_run" });
+            pending.delete(matchedTarget);
+            continue;
+          }
+
+          await typeAndSendMessage(session.page, root, inputLoc, message, config.typingDelayMs);
+          history.recordFriendResult(matchedTarget, "sent", null);
+          results.push({ username: matchedTarget, status: "sent" });
+          pending.delete(matchedTarget);
+          console.log(`[SENT] ${label} <- ${message}`);
+
+          if (pending.size > 0) {
+            const waitMs = randomDelayMs(config.delayMin, config.delayMax);
+            console.log(`[WAIT] ${(waitMs / 1000).toFixed(1)}s before next target...`);
+            await session.page.waitForTimeout(waitMs);
+          }
+        } catch (err) {
+          console.warn(`[WARN] Error processing conversation #${idx}: ${err.message}`);
+        }
+      }
+
+      if (pending.size > 0 && round < config.maxScrolls) {
+        await scrollSidebar(root);
+        await session.page.waitForTimeout(1200);
+      }
+    }
+
+    for (const missing of pending) {
+      if (!config.dryRun) {
+        history.recordFriendResult(missing, "not_found", "Conversation not found in inbox");
+      }
+      results.push({ username: missing, status: "not_found", error: "Not found in inbox" });
+      const missLabel = config.maskUsernames ? maskUsername(missing) : missing;
+      console.warn(`[MISS] ${missLabel} not found within ${config.maxScrolls} scroll rounds.`);
+    }
+
+    const hasFailures = results.some((r) => r.status === "failed" || r.status === "not_found");
+    return {
+      outcome: hasFailures ? "partial" : "ok",
+      error: null,
+      results,
+    };
+  } finally {
+    await session.close();
+  }
+}
+
+export async function runPickFriends(config) {
+  const chats = [];
+  const seenKeys = new Set();
+  const seenItems = new Set();
+
+  const session = await openBrowserSession(config, { injectCookies: true });
+  try {
+    session.page._lang = config.language;
+    const ready = await waitForInboxReady(session.page);
+    if (!ready.ok) {
+      throw new Error(`Cannot open inbox: ${ready.reason}`);
+    }
+
+    const root = ready.root;
+    let emptyRounds = 0;
+    let prevKey = null;
+    const maxPickScrolls = Math.min(config.maxScrolls, 4);
+
+    for (let round = 0; round <= maxPickScrolls; round++) {
+      const convLoc = await getConversationLocator(root);
+      const count = await convLoc.count().catch(() => 0);
+      if (round === 0) {
+        console.log(`[PICK] Thấy ${count} dòng trong hộp thư, đang đọc...`);
+      }
+
+      const beforeCount = seenItems.size;
+      for (let idx = 0; idx < count; idx++) {
+        const item = convLoc.nth(idx);
+        try {
+          if (!(await isConversationVisible(item))) continue;
+          const itemText = (await item.innerText({ timeout: 1000 }).catch(() => "")).trim();
+          const sidebarNick = (itemText.split("\n")[0] || "").trim();
+
+          const itemKey = `${idx}:${sidebarNick}`;
+          if (seenItems.has(itemKey)) continue;
+          seenItems.add(itemKey);
+
+          await clickConversationSafely(session.page, root, item);
+          const identity = await waitForActiveChatIdentity(root, prevKey);
+          const targetId = identity.username || identity.nickname;
+          if (targetId) prevKey = targetId;
+
+          if (!targetId || seenKeys.has(targetId)) continue;
+          seenKeys.add(targetId);
+
+          const isGroup = !identity.username && Boolean(identity.nickname);
+          chats.push({ username: targetId, nickname: sidebarNick, isGroup });
+          console.log(
+            `  [${chats.length}] ${isGroup ? `[nhóm] ${targetId}` : `@${targetId}`}${sidebarNick && sidebarNick.toLowerCase() !== targetId ? ` (${sidebarNick})` : ""}`
+          );
+        } catch {
+          continue;
+        }
+      }
+
+      if (seenItems.size === beforeCount) {
+        emptyRounds += 1;
+        if (emptyRounds >= 2) break;
+      } else {
+        emptyRounds = 0;
+      }
+
+      if (round < maxPickScrolls) {
+        await scrollSidebar(root);
+        await session.page.waitForTimeout(1000);
+      }
+    }
+  } finally {
+    await session.close();
+  }
+
+  if (chats.length === 0) {
+    console.warn("[PICK] Không đọc được cuộc trò chuyện nào. Bạn có thể tự ghi username vào friends.txt.");
+    return [];
+  }
+
+  let selectedIndices;
+  if (config.scanAll) {
+    selectedIndices = chats.map((_, i) => i);
+  } else {
+    console.log("\n=== CHỌN NGƯỜI / NHÓM GIỮ CHUỖI ===");
+    chats.forEach((c, i) => {
+      const label = c.isGroup ? `[nhóm] ${c.username}` : `@${c.username}`;
+      console.log(`  ${i + 1}. ${label}${c.nickname && c.nickname.toLowerCase() !== c.username ? ` (${c.nickname})` : ""}`);
+    });
+
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const answer = await rl.question(
+        "\nNhập số thứ tự những người muốn giữ chuỗi (vd: 1,3,5 hoặc 1-4 hoặc 'all', Enter để hủy): "
+      );
+      selectedIndices = parseSelectionIndices(answer, chats.length);
+    } finally {
+      rl.close();
+    }
+  }
+
+  if (selectedIndices.length === 0) {
+    console.log("[PICK] Không chọn mục nào, giữ nguyên friends.txt.");
+    return [];
+  }
+
+  const chosen = selectedIndices.map((i) => chats[i].username);
+  const lines = [
+    "# Danh sách username bạn bè giữ chuỗi (chọn thủ công qua --pick)",
+    "# Mỗi dòng 1 username",
+    "",
+    ...chosen,
+    "",
+  ];
+  fs.writeFileSync(config.friendsFile, lines.join("\n"), "utf8");
+  console.log(`[DONE] Đã lưu ${chosen.length} người vào ${config.friendsFile}`);
+  console.log(`[TIP] Nếu dùng GitHub Secret FRIENDS_LIST: ${chosen.join(",")}`);
+  return chosen;
+}
+
+export async function runInteractiveLogin(config) {
+  const session = await openBrowserSession(config, { injectCookies: false });
+  try {
+    console.log("[LOGIN] Opening TikTok login page. Please sign in within 5 minutes...");
+    await session.page.goto("https://www.tiktok.com/login", { waitUntil: "domcontentloaded" });
+
+    const deadline = Date.now() + 5 * 60 * 1000;
+    while (Date.now() < deadline) {
+      const cookies = await session.context.cookies("https://www.tiktok.com");
+      const loggedIn =
+        cookies.some((c) => c.name === "sessionid" || c.name === "sessionid_ss") &&
+        !session.page.url().includes("/login");
+      if (loggedIn) {
+        await session.page.waitForTimeout(2000);
+        const allCookies = await session.context.cookies("https://www.tiktok.com");
+        saveCookiesToFile(allCookies, config.cookiesFile);
+        console.log(`[LOGIN] Saved ${allCookies.length} cookies to ${config.cookiesFile}`);
+        return true;
+      }
+      await session.page.waitForTimeout(2000);
+    }
+
+    throw new Error("Login timed out after 5 minutes.");
+  } finally {
+    await session.close();
+  }
+}

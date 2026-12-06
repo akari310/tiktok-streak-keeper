@@ -1,0 +1,21 @@
+{
+  "name": "tiktok-streak-keeper",
+  "version": "1.0.0",
+  "description": "Lightweight Playwright TikTok streak keeper with GitHub Actions runner, Discord/Telegram alerts, and GitHub Pages status dashboard.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "login": "node src/index.js --login",
+    "pick": "node src/index.js --pick",
+    "scan": "node src/index.js --pick",
+    "dry-run": "node src/index.js --dry-run",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright": "^1.52.0"
+  }
+}

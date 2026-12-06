@@ -1,0 +1,98 @@
+name: TikTok Streak Keeper
+
+on:
+  schedule:
+    # 08:00 & 20:00 ICT (UTC+7) — chạy 2 lần/ngày để lần 2 bù nếu lần 1 gặp lỗi mạng
+    - cron: "0 1,13 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chạy thử (không gửi tin nhắn thật)"
+        type: boolean
+        default: false
+      force:
+        description: "Bắt buộc gửi lại kể cả hôm nay đã gửi"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tiktok-streak-keeper
+  cancel-in-progress: false
+
+jobs:
+  keep-streak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium
+          fi
+          npx playwright install-deps chromium
+
+      - name: Run TikTok Streak Keeper
+        id: bot
+        continue-on-error: true
+        env:
+          TIKTOK_COOKIES_JSON: ${{ secrets.TIKTOK_COOKIES_JSON }}
+          TIKTOK_SESSION_ID: ${{ secrets.TIKTOK_SESSION_ID }}
+          TIKTOK_COOKIE_RAW: ${{ secrets.TIKTOK_COOKIE_RAW }}
+          FRIENDS_LIST: ${{ secrets.FRIENDS_LIST }}
+          MESSAGE: ${{ vars.MESSAGE || '🔥' }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTIFY_ON: ${{ vars.NOTIFY_ON || 'always' }}
+          MASK_USERNAMES: ${{ vars.MASK_USERNAMES || 'true' }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Ho_Chi_Minh' }}
+          HEADLESS: "true"
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          FORCE_SEND: ${{ inputs.force || 'false' }}
+        run: node src/index.js
+
+      - name: Publish status to GitHub Pages (docs/status.json)
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/status.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(status): update streak status [skip ci]"
+            git push
+          fi
+
+      - name: Upload failure screenshots
+        if: always() && hashFiles('artifacts/*.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: streak-failure-screenshots
+          path: artifacts/*.png
+          retention-days: 7
+
+      - name: Fail job if bot failed
+        if: steps.bot.outcome == 'failure'
+        run: exit 1

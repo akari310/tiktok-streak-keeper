@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikTok Streak Keeper — Status</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131823;
+      --border: #232b3b;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --ok: #2ea043;
+      --warn: #d29922;
+      --err: #f85149;
+      --accent: #ff2d55;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px 16px;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .badge.ok { color: #3fb950; border-color: rgba(46,160,67,.5); background: rgba(46,160,67,.12); }
+    .badge.partial { color: #e3b341; border-color: rgba(210,153,34,.5); background: rgba(210,153,34,.12); }
+    .badge.err { color: #ff7b72; border-color: rgba(248,81,73,.5); background: rgba(248,81,73,.12); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .stat .label { font-size: 0.8rem; color: var(--muted); }
+    .stat .val { font-size: 1.6rem; font-weight: 700; margin-top: 2px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    .alert {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(248,81,73,.45);
+      background: rgba(248,81,73,.12);
+      color: #ffb4ae;
+      margin-bottom: 20px;
+      font-size: 0.92rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+    tr:last-child td { border-bottom: none; }
+    .pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      display: inline-block;
+    }
+    .pill.sent { background: rgba(46,160,67,.18); color: #3fb950; }
+    .pill.failed, .pill.not_found { background: rgba(248,81,73,.18); color: #ff7b72; }
+    .pill.skipped { background: rgba(139,148,158,.18); color: var(--muted); }
+    .days { display: flex; flex-wrap: wrap; gap: 8px; }
+    .day {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f141d;
+      font-size: 0.82rem;
+      min-width: 112px;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🔥 TikTok Streak Keeper</h1>
+        <div class="muted" id="last-run">Đang tải dữ liệu...</div>
+      </div>
+      <span class="badge" id="health-badge">Đang kiểm tra</span>
+    </header>
+
+    <div id="error-box" class="alert" hidden></div>
+
+    <div class="grid">
+      <div class="stat"><div class="label">Đã gửi</div><div class="val" id="s-sent">-</div></div>
+      <div class="stat"><div class="label">Bỏ qua (đã gửi)</div><div class="val" id="s-skip">-</div></div>
+      <div class="stat"><div class="label">Lỗi / Không thấy</div><div class="val" id="s-fail">-</div></div>
+      <div class="stat"><div class="label">Tổng mục tiêu</div><div class="val" id="s-total">-</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Trạng thái từng bạn bè</h2>
+      <div id="friends-empty" class="muted" hidden>Chưa có dữ liệu chạy. Hãy kích hoạt GitHub Actions hoặc chạy cục bộ.</div>
+      <table id="friends-table" hidden>
+        <thead>
+          <tr>
+            <th>Tài khoản</th>
+            <th>Trạng thái</th>
+            <th>Ngày gửi gần nhất</th>
+            <th>Số lần gửi</th>
+            <th>Ghi chú</th>
+          </tr>
+        </thead>
+        <tbody id="friends-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Lịch sử 14 ngày gần đây</h2>
+      <div class="days" id="days-list"><span class="muted">Chưa có dữ liệu.</span></div>
+    </div>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("./status.json?t=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        const badge = document.getElementById("health-badge");
+        const lastRun = document.getElementById("last-run");
+        const errBox = document.getElementById("error-box");
+
+        if (!data.lastRun) {
+          badge.textContent = "Chưa chạy";
+          lastRun.textContent = "Chưa có lần chạy nào được ghi nhận.";
+        } else {
+          const r = data.lastRun;
+          const timeStr = new Date(r.at).toLocaleString("vi-VN");
+          lastRun.textContent = `Chạy lần cuối: ${timeStr} (${r.mode}, ${(r.durationMs / 1000).toFixed(1)}s)`;
+
+          if (r.outcome === "ok") {
+            badge.textContent = "Hoạt động tốt";
+            badge.className = "badge ok";
+          } else if (r.outcome === "partial") {
+            badge.textContent = "Có mục tiêu lỗi";
+            badge.className = "badge partial";
+          } else {
+            badge.textContent = r.outcome === "auth_expired" ? "Hết hạn Cookie" : "Cần kiểm tra";
+            badge.className = "badge err";
+          }
+
+          if (r.error) {
+            errBox.hidden = false;
+            errBox.textContent = "Lỗi gần nhất: " + r.error;
+          }
+
+          document.getElementById("s-sent").textContent = r.counts?.sent ?? 0;
+          document.getElementById("s-skip").textContent = r.counts?.skipped ?? 0;
+          document.getElementById("s-fail").textContent = (r.counts?.failed ?? 0) + (r.counts?.notFound ?? 0);
+          document.getElementById("s-total").textContent = r.counts?.total ?? 0;
+        }
+
+        const friends = Object.values(data.friends || {});
+        if (friends.length === 0) {
+          document.getElementById("friends-empty").hidden = false;
+        } else {
+          document.getElementById("friends-table").hidden = false;
+          const tbody = document.getElementById("friends-body");
+          tbody.innerHTML = friends
+            .map((f) => `
+              <tr>
+                <td>@${esc(f.display)}</td>
+                <td><span class="pill ${esc(f.lastStatus)}">${esc(f.lastStatus)}</span></td>
+                <td>${esc(f.lastSentDate || "-")}</td>
+                <td>${esc(f.totalSentCount ?? 0)}</td>
+                <td class="muted">${esc(f.error || "-")}</td>
+              </tr>
+            `)
+            .join("");
+        }
+
+        const days = data.dailySummary || [];
+        if (days.length > 0) {
+          document.getElementById("days-list").innerHTML = days
+            .map((d) => `
+              <div class="day">
+                <div><strong>${esc(d.date)}</strong></div>
+                <div class="muted">${esc(d.outcome)} · ${esc(d.sent + d.skipped)}/${esc(d.total)}</div>
+              </div>
+            `)
+            .join("");
+        }
+      } catch (err) {
+        document.getElementById("health-badge").textContent = "Lỗi tải dữ liệu";
+        document.getElementById("health-badge").className = "badge err";
+        document.getElementById("last-run").textContent = err.message;
+      }
+    }
+
+    loadStatus();
+  </script>
+</body>
+</html>

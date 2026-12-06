@@ -1,0 +1,7 @@
+node_modules/
+.env
+cookies.json
+user_data/
+chrome_profile/
+artifacts/
+*.log

@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  loadConfig,
+  normalizeUsername,
+  parseCliArgs,
+  parseFriendsText,
+  parseSelectionIndices,
+} from "../src/config.js";
+import { loadAllCookies, normalizeCookie, parseCookieInput, parseRawCookieString } from "../src/cookies.js";
+import { friendKey, getTodayKey, maskUsername, StreakHistory } from "../src/history.js";
+import { buildSummaryMessage, shouldNotify } from "../src/notify.js";
+
+test("normalizeUsername and parseFriendsText deduplicate and strip comments/@", () => {
+  assert.equal(normalizeUsername("  @Ban_Than "), "ban_than");
+  const list = parseFriendsText("# comment\n@UserOne\nuserone\n  user_two  # inline\n\n");
+  assert.deepEqual(list, ["userone", "user_two"]);
+});
+
+test("parseCliArgs parses flags properly", () => {
+  const args = parseCliArgs(["--dry-run", "--force", "--no-headless", "--user", "@Alice", "--max-scrolls", "12"]);
+  assert.equal(args.dryRun, true);
+  assert.equal(args.force, true);
+  assert.equal(args.headless, false);
+  assert.equal(args.user, "alice");
+  assert.equal(args.maxScrolls, 12);
+});
+
+test("parseSelectionIndices parses single numbers, ranges, and all", () => {
+  assert.deepEqual(parseSelectionIndices("", 5), []);
+  assert.deepEqual(parseSelectionIndices("all", 3), [0, 1, 2]);
+  assert.deepEqual(parseSelectionIndices("1, 3-5, 99, 0", 5), [0, 2, 3, 4]);
+});
+
+test("cookie normalization handles array, dict, raw string, and sameSite", () => {
+  const norm = normalizeCookie({
+    name: "sessionid",
+    value: "abc123",
+    domain: "tiktok.com",
+    expirationDate: 1900000000.5,
+    sameSite: "no_restriction",
+  });
+  assert.equal(norm.sameSite, "None");
+  assert.equal(norm.secure, true);
+  assert.equal(norm.expires, 1900000000);
+
+  const fromJson = parseCookieInput('[{"name":"a","value":"1"},{"name":"b","value":"2"}]');
+  assert.equal(fromJson.length, 2);
+
+  const fromRaw = parseRawCookieString("sessionid=xyz; ttwid=999");
+  assert.equal(fromRaw.length, 2);
+  assert.equal(fromRaw[1].name, "ttwid");
+
+  const merged = loadAllCookies({
+    cookiesJson: '[{"name":"sessionid","value":"old"}]',
+    sessionId: "new_sid",
+  });
+  const sid = merged.find((c) => c.name === "sessionid");
+  assert.equal(sid.value, "new_sid");
+});
+
+test("StreakHistory deduplicates same-day sends and supports username masking", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "streak-test-"));
+  const statusFile = path.join(tmpDir, "status.json");
+  const fixedNow = new Date("2026-12-06T03:00:00.000Z");
+
+  const history = new StreakHistory(statusFile, {
+    timezone: "Asia/Ho_Chi_Minh",
+    maskUsernames: true,
+  });
+
+  assert.equal(history.hasSentToday("friend_abc", fixedNow), false);
+  history.recordFriendResult("friend_abc", "sent", null, fixedNow);
+  history.recordRun({
+    mode: "local",
+    outcome: "ok",
+    counts: { total: 1, sent: 1, skipped: 0, failed: 0, notFound: 0 },
+    durationMs: 1200,
+    now: fixedNow,
+  });
+  history.save();
+
+  const reloaded = new StreakHistory(statusFile, {
+    timezone: "Asia/Ho_Chi_Minh",
+    maskUsernames: true,
+  });
+  assert.equal(reloaded.hasSentToday("friend_abc", fixedNow), true);
+  assert.equal(reloaded.hasSentToday("friend_abc", new Date("2026-12-07T03:00:00.000Z")), false);
+
+  const key = friendKey("friend_abc", true);
+  assert.ok(key.startsWith("id_"));
+  assert.equal(reloaded.data.friends[key].display, maskUsername("friend_abc"));
+  assert.equal(getTodayKey("Asia/Ho_Chi_Minh", fixedNow), "2026-12-06");
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("notification gating and summary formatting", () => {
+  assert.equal(shouldNotify("never", "auth_expired"), false);
+  assert.equal(shouldNotify("failure", "ok"), false);
+  assert.equal(shouldNotify("failure", "partial"), true);
+  assert.equal(shouldNotify("always", "ok"), true);
+
+  const msg = buildSummaryMessage({
+    outcome: "partial",
+    counts: { sent: 2, skipped: 0, failed: 1, notFound: 0 },
+    durationMs: 4500,
+    results: [{ username: "bob", status: "failed", error: "No input" }],
+  });
+  assert.match(msg, /PARTIAL/);
+  assert.match(msg, /@bob/);
+});
+
+test("loadConfig reads .env and friends.txt from workspace root", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "streak-cfg-"));
+  fs.writeFileSync(path.join(tmpDir, "friends.txt"), "alice\n@bob\n", "utf8");
+  fs.writeFileSync(path.join(tmpDir, ".env"), 'MESSAGE="🔥|✨"\nDELAY_MIN=3\n', "utf8");
+
+  const prevMsg = process.env.MESSAGE;
+  delete process.env.MESSAGE;
+  const cfg = loadConfig(tmpDir, ["--dry-run"]);
+  assert.deepEqual(cfg.targets, ["alice", "bob"]);
+  assert.equal(cfg.dryRun, true);
+  assert.deepEqual(cfg.messagePool, ["🔥", "✨"]);
+  if (prevMsg !== undefined) process.env.MESSAGE = prevMsg;
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});

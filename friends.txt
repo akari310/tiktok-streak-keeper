@@ -1,0 +1,1 @@
+# Điền username TikTok bạn bè muốn giữ chuỗi (hoặc để trống và dùng GitHub Secret FRIENDS_LIST nếu repo Public)
