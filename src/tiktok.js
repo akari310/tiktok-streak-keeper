@@ -296,12 +296,16 @@ async function waitForActiveChatIdentity(root, prevKey = null) {
   return extractActiveChatIdentity(root);
 }
 
-async function findChatInput(root) {
-  for (const sel of INPUT_SELECTORS) {
-    const loc = root.locator(sel).first();
-    if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
-      return loc;
+async function findChatInput(root, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const sel of INPUT_SELECTORS) {
+      const loc = root.locator(sel).first();
+      if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
+        return loc;
+      }
     }
+    await root.waitForTimeout(200);
   }
   return null;
 }
