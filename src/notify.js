@@ -1,5 +1,12 @@
+import dns from "node:dns";
 import fs from "node:fs";
 import path from "node:path";
+
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore on runtimes where setDefaultResultOrder is unsupported
+}
 
 export function shouldNotify(notifyMode, outcome) {
   if (notifyMode === "never") return false;
@@ -29,34 +36,60 @@ export function buildSummaryMessage({ outcome, counts, durationMs, error, result
   return lines.join("\n");
 }
 
+async function withRetries(fn, attempts = 3, delayMs = 1500) {
+  let lastErr;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function sendTelegram(token, chatId, text, screenshotPath) {
   const baseUrl = `https://api.telegram.org/bot${token}`;
 
   if (screenshotPath && fs.existsSync(screenshotPath)) {
-    const form = new FormData();
-    form.append("chat_id", chatId);
-    form.append("caption", text.slice(0, 1024));
     const buf = fs.readFileSync(screenshotPath);
-    form.append("photo", new Blob([buf], { type: "image/png" }), path.basename(screenshotPath));
+    await withRetries(async () => {
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      form.append("caption", text.slice(0, 1024));
+      form.append("photo", new Blob([buf], { type: "image/png" }), path.basename(screenshotPath));
 
-    const res = await fetch(`${baseUrl}/sendPhoto`, { method: "POST", body: form });
-    if (!res.ok) {
-      throw new Error(`Telegram sendPhoto HTTP ${res.status}`);
-    }
+      const res = await fetch(`${baseUrl}/sendPhoto`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) {
+        throw new Error(`Telegram sendPhoto HTTP ${res.status}`);
+      }
+    });
+    console.log("[notify] Telegram photo notification sent.");
     return;
   }
 
-  const res = await fetch(`${baseUrl}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-    }),
+  await withRetries(async () => {
+    const res = await fetch(`${baseUrl}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      throw new Error(`Telegram sendMessage HTTP ${res.status}`);
+    }
   });
-  if (!res.ok) {
-    throw new Error(`Telegram sendMessage HTTP ${res.status}`);
-  }
+  console.log("[notify] Telegram notification sent.");
 }
 
 export async function sendNotifications(notifyConfig, payload) {
@@ -74,16 +107,25 @@ export async function sendNotifications(notifyConfig, payload) {
         notifyConfig.telegramChatId,
         text,
         payload.screenshotPath
-      ).catch((err) => console.warn("[notify] Telegram notification failed:", err.message))
+      ).catch((err) => {
+        const detail = err.cause?.code ? `${err.message} (${err.cause.code})` : err.message;
+        console.warn("[notify] Telegram notification failed:", detail);
+      })
     );
   }
 
   if (notifyConfig.discordWebhookUrl) {
     jobs.push(
-      fetch(notifyConfig.discordWebhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: text }),
+      withRetries(async () => {
+        const res = await fetch(notifyConfig.discordWebhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: text }),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!res.ok) {
+          throw new Error(`Discord HTTP ${res.status}`);
+        }
       }).catch((err) => console.warn("[notify] Discord webhook failed:", err.message))
     );
   }
