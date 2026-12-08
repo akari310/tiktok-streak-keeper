@@ -1,9 +1,7 @@
 name: TikTok Streak Keeper
 
 on:
-  schedule:
-    # 03:07 sáng ICT (UTC+7) = 20:07 UTC hôm trước (tránh phút :00 bị GitHub Actions delay hàng giờ)
-    - cron: "7 20 * * *"
+  # Triggered daily at 03:00 ICT via cron-job.org (GitHub's native schedule lags hours)
   workflow_dispatch:
     inputs:
       dry_run:
