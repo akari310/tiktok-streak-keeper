@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tiktok-streak-tele-bot",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-09",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "GITHUB_REPO": "akari310/tiktok-streak-keeper",
+    "GITHUB_REF": "main",
+    "STATUS_URL": "https://akari310.github.io/tiktok-streak-keeper/status.json"
+  }
+}

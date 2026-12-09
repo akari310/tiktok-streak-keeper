@@ -51,7 +51,14 @@ async function withRetries(fn, attempts = 3, delayMs = 1500) {
   throw lastErr;
 }
 
-export async function sendTelegram(token, chatId, text, screenshotPath = null) {
+export function buildReplyMarkupForOutcome(outcome) {
+  if (outcome !== "auth_expired") return null;
+  return {
+    inline_keyboard: [[{ text: "🔐 Login lại bằng QR", callback_data: "qr_login" }]],
+  };
+}
+
+export async function sendTelegram(token, chatId, text, screenshotPath = null, { replyMarkup = null } = {}) {
   const baseUrl = `https://api.telegram.org/bot${token}`;
 
   if (screenshotPath && fs.existsSync(screenshotPath)) {
@@ -60,6 +67,9 @@ export async function sendTelegram(token, chatId, text, screenshotPath = null) {
       const form = new FormData();
       form.append("chat_id", chatId);
       form.append("caption", text.slice(0, 1024));
+      if (replyMarkup) {
+        form.append("reply_markup", JSON.stringify(replyMarkup));
+      }
       form.append("photo", new Blob([buf], { type: "image/png" }), path.basename(screenshotPath));
 
       const res = await fetch(`${baseUrl}/sendPhoto`, {
@@ -76,13 +86,18 @@ export async function sendTelegram(token, chatId, text, screenshotPath = null) {
   }
 
   await withRetries(async () => {
+    const body = {
+      chat_id: chatId,
+      text,
+    };
+    if (replyMarkup) {
+      body.reply_markup = replyMarkup;
+    }
+
     const res = await fetch(`${baseUrl}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) {
@@ -101,12 +116,14 @@ export async function sendNotifications(notifyConfig, payload) {
   const jobs = [];
 
   if (notifyConfig.telegramBotToken && notifyConfig.telegramChatId) {
+    const replyMarkup = buildReplyMarkupForOutcome(payload.outcome);
     jobs.push(
       sendTelegram(
         notifyConfig.telegramBotToken,
         notifyConfig.telegramChatId,
         text,
-        payload.screenshotPath
+        payload.screenshotPath,
+        { replyMarkup }
       ).catch((err) => {
         const detail = err.cause?.code ? `${err.message} (${err.cause.code})` : err.message;
         console.warn("[notify] Telegram notification failed:", detail);

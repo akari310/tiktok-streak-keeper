@@ -22,7 +22,8 @@ import {
   saveEncryptedCookies,
 } from "../src/cookies.js";
 import { friendKey, getTodayKey, maskUsername, StreakHistory } from "../src/history.js";
-import { buildSummaryMessage, shouldNotify } from "../src/notify.js";
+import { buildReplyMarkupForOutcome, buildSummaryMessage, shouldNotify } from "../src/notify.js";
+import worker from "../worker/src/index.js";
 
 test("normalizeUsername and parseFriendsText deduplicate and strip comments/@", () => {
   assert.equal(normalizeUsername("  @Ban_Than "), "ban_than");
@@ -175,4 +176,73 @@ test("parseCliArgs supports --login-qr and encrypted cookie cache round-trip", (
   assert.equal(loadEncryptedCookies(encFile, "bot-token-key")[0].value, "secret_abc");
   assert.deepEqual(loadEncryptedCookies(encFile, "wrong-key"), []);
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("auth_expired attaches QR inline button and worker routes /qr, /run, /status", async () => {
+  const markup = buildReplyMarkupForOutcome("auth_expired");
+  assert.equal(markup.inline_keyboard[0][0].callback_data, "qr_login");
+  assert.equal(buildReplyMarkupForOutcome("partial"), null);
+
+  const env = {
+    TELEGRAM_BOT_TOKEN: "tg-token",
+    TELEGRAM_CHAT_ID: "7527959543",
+    TELEGRAM_WEBHOOK_SECRET: "hook-secret",
+    GH_PAT: "pat-token",
+    GITHUB_REPO: "akari310/tiktok-streak-keeper",
+    STATUS_URL: "https://example.test/status.json",
+  };
+
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), method: opts.method || "GET", body: opts.body || null });
+    if (String(url).startsWith("https://example.test/status.json")) {
+      return Response.json({
+        timezone: "Asia/Ho_Chi_Minh",
+        lastRun: {
+          at: "2026-12-09T10:07:38.263Z",
+          outcome: "ok",
+          durationMs: 9600,
+          counts: { sent: 1, skipped: 0, failed: 0, notFound: 0 },
+        },
+      });
+    }
+    return new Response(null, { status: 204 });
+  };
+
+  try {
+    const badRes = await worker.fetch(
+      new Request("https://bot.test/", {
+        method: "POST",
+        headers: { "x-telegram-bot-api-secret-token": "wrong" },
+        body: JSON.stringify({}),
+      }),
+      env
+    );
+    assert.equal(badRes.status, 401);
+
+    const makeReq = (payload) =>
+      new Request("https://bot.test/", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "hook-secret",
+        },
+        body: JSON.stringify(payload),
+      });
+
+    await worker.fetch(makeReq({ callback_query: { id: "cb1", data: "qr_login", message: { chat: { id: 7527959543 } } } }), env);
+    assert.ok(calls.some((c) => c.url.includes("/workflows/qr-login.yml/dispatches")));
+
+    calls.length = 0;
+    await worker.fetch(makeReq({ message: { chat: { id: 7527959543 }, text: "/run" } }), env);
+    assert.ok(calls.some((c) => c.url.includes("/workflows/streak.yml/dispatches")));
+
+    calls.length = 0;
+    await worker.fetch(makeReq({ message: { chat: { id: 7527959543 }, text: "/status" } }), env);
+    const tgSend = calls.find((c) => c.url.includes("/sendMessage"));
+    assert.ok(tgSend && JSON.parse(tgSend.body).text.includes("Sent: 1"));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
