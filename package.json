@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "login": "node src/index.js --login",
+    "login:qr": "node src/index.js --login-qr",
     "pick": "node src/index.js --pick",
     "scan": "node src/index.js --pick",
     "dry-run": "node src/index.js --dry-run",

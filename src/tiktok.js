@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { chromium } from "playwright";
-import { loadAllCookies, saveCookiesToFile } from "./cookies.js";
+import { loadAllCookies, saveCookiesToFile, saveEncryptedCookies } from "./cookies.js";
 import { maskUsername } from "./history.js";
+import { sendTelegram } from "./notify.js";
 import {
   normalizeUsername,
   parseSelectionIndices,
@@ -42,7 +43,17 @@ const CAPTCHA_SELECTORS = [
   '[data-e2e="captcha"]',
 ];
 
-export async function openBrowserSession(config, { injectCookies = true } = {}) {
+/** Keeps multi-line Playwright interception details instead of only the generic timeout header. */
+function formatErrorSummary(err, maxLines = 4) {
+  return String(err?.message || err || "Unknown error")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, maxLines)
+    .join(" | ");
+}
+
+export async function openBrowserSession(config, { injectCookies = true, cookiesOverride = null } = {}) {
   const launchOpts = {
     headless: config.headless,
     args: [
@@ -81,12 +92,14 @@ export async function openBrowserSession(config, { injectCookies = true } = {}) 
   await context.addInitScript(STEALTH_INIT_SCRIPT);
 
   if (injectCookies) {
-    const cookies = loadAllCookies({
-      cookiesJson: config.credentials.cookiesJson,
-      sessionId: config.credentials.sessionId,
-      cookieRaw: config.credentials.cookieRaw,
-      cookiesFile: config.cookiesFile,
-    });
+    const cookies = Array.isArray(cookiesOverride)
+      ? cookiesOverride
+      : loadAllCookies({
+          cookiesJson: config.credentials.cookiesJson,
+          sessionId: config.credentials.sessionId,
+          cookieRaw: config.credentials.cookieRaw,
+          cookiesFile: config.cookiesFile,
+        });
     if (cookies.length > 0) {
       await context.addCookies(cookies);
     }
@@ -310,8 +323,27 @@ async function findChatInput(root, timeoutMs = 3000) {
   return null;
 }
 
+async function focusChatInput(page, root, inputLoc) {
+  try {
+    await inputLoc.click({ timeout: 3000 });
+  } catch (clickErr) {
+    const reason = formatErrorSummary(clickErr);
+    console.warn(`[WARN] Chat input click blocked (${reason}); attempting modal dismiss + direct focus...`);
+    await dismissModals(root);
+    try {
+      await inputLoc.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "nearest" });
+        el.focus();
+      });
+      await inputLoc.click({ force: true, timeout: 2500 });
+    } catch (fallbackErr) {
+      throw new Error(`Chat input click failed: ${reason} (fallback: ${formatErrorSummary(fallbackErr, 2)})`);
+    }
+  }
+}
+
 async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
-  await inputLoc.click();
+  await focusChatInput(page, root, inputLoc);
   await page.waitForTimeout(200);
 
   for (const ch of text) {
@@ -341,7 +373,7 @@ async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
       .locator('[data-e2e="chat-send-btn"], button[class*="send"]')
       .first();
     if ((await sendBtn.count().catch(() => 0)) > 0 && (await sendBtn.isVisible().catch(() => false))) {
-      await sendBtn.click().catch(() => {});
+      await sendBtn.click({ timeout: 2500 }).catch(() => sendBtn.click({ force: true, timeout: 2500 }).catch(() => {}));
       await page.waitForTimeout(1000);
     }
   }
@@ -442,13 +474,13 @@ async function waitForChatIdentity(root, expectedNick, prevKey, isDup) {
   return { ...last, matched: false };
 }
 
-export async function runSendStreaks(config, targetsToSend, history) {
+export async function runSendStreaks(config, targetsToSend, history, { cookiesOverride = null } = {}) {
   const results = [];
   const pending = new Set(targetsToSend.map(normalizeUsername));
   const trace = process.env.TRACE === "1";
   const labelOf = (name) => (config.maskUsernames ? maskUsername(name) : name);
 
-  const session = await openBrowserSession(config, { injectCookies: true });
+  const session = await openBrowserSession(config, { injectCookies: true, cookiesOverride });
   try {
     session.page._lang = config.language;
     const ready = await waitForInboxReady(session.page);
@@ -469,6 +501,8 @@ export async function runSendStreaks(config, targetsToSend, history) {
     let prevKey = null;
     let scrolls = 0;
     let idlePasses = 0;
+    let firstErrorShot = null;
+    let firstErrorDetail = null;
 
     while (pending.size > 0 && Date.now() < deadline) {
       const convLoc = await getConversationLocator(root);
@@ -559,7 +593,21 @@ export async function runSendStreaks(config, targetsToSend, history) {
           }
           break; // inbox reorders after a send: re-read the list from the top
         } catch (err) {
-          console.warn(`[WARN] Error processing conversation #${idx}: ${String(err.message).split("\n")[0]}`);
+          const detail = formatErrorSummary(err);
+          console.warn(`[WARN] Error processing conversation #${idx}: ${detail}`);
+          if (await hasCaptcha(session.page)) {
+            const shot = await saveFailureScreenshot(session.page, config.artifactsDir, "captcha");
+            return {
+              outcome: "captcha_blocked",
+              error: `CAPTCHA triggered during conversation processing${shot ? ` — screenshot: ${shot}` : ""}`,
+              screenshotPath: shot,
+              results,
+            };
+          }
+          if (!firstErrorDetail) firstErrorDetail = detail;
+          if (!firstErrorShot) {
+            firstErrorShot = await saveFailureScreenshot(session.page, config.artifactsDir, "conv_error");
+          }
         }
       }
 
@@ -586,9 +634,14 @@ export async function runSendStreaks(config, targetsToSend, history) {
     }
 
     const hasFailures = results.some((r) => r.status === "failed" || r.status === "not_found");
+    let partialShot = null;
+    if (hasFailures) {
+      partialShot = firstErrorShot || (await saveFailureScreenshot(session.page, config.artifactsDir, "partial"));
+    }
     return {
       outcome: hasFailures ? "partial" : "ok",
-      error: null,
+      error: hasFailures ? firstErrorDetail : null,
+      screenshotPath: partialShot,
       results,
     };
   } finally {
@@ -735,6 +788,123 @@ export async function runInteractiveLogin(config) {
     }
 
     throw new Error("Login timed out after 5 minutes.");
+  } finally {
+    await session.close();
+  }
+}
+
+async function waitForQrRender(page) {
+  const qrSelectors = [
+    '[data-e2e="qr-code"] canvas',
+    '[data-e2e="qr-code"] img',
+    'div[class*="QRCode"] canvas',
+    'div[class*="QRCode"] img',
+    "canvas",
+  ];
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    for (const sel of qrSelectors) {
+      const loc = page.locator(sel).first();
+      if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
+        await page.waitForTimeout(800);
+        return;
+      }
+    }
+    await page.waitForTimeout(400);
+  }
+}
+
+/**
+ * Opens TikTok QR login page, sends QR screenshot to Telegram, and waits for mobile scan.
+ */
+export async function runQrLogin(config) {
+  const { telegramBotToken, telegramChatId } = config.notify;
+  if (!telegramBotToken || !telegramChatId) {
+    throw new Error("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required for --login-qr");
+  }
+
+  const qrUrl = `https://www.tiktok.com/login/qrcode?lang=${encodeURIComponent(config.language || "vi")}`;
+  const session = await openBrowserSession(config, { injectCookies: false });
+  try {
+    console.log("[QR-LOGIN] Opening TikTok QR login page...");
+    await session.page.goto(qrUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await session.page.waitForTimeout(2500);
+    await dismissModals(session.page.mainFrame());
+    await waitForQrRender(session.page);
+
+    const firstShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-login");
+    if (!firstShot) {
+      throw new Error("Failed to capture QR login screenshot");
+    }
+
+    const totalSec = Math.round(config.qrTimeoutMs / 1000);
+    await sendTelegram(
+      telegramBotToken,
+      telegramChatId,
+      `📱 Mở TikTok trên điện thoại → Quét mã QR này để đăng nhập bot (chờ tối đa ${totalSec}s).`,
+      firstShot
+    );
+    console.log("[QR-LOGIN] Sent QR screenshot to Telegram. Waiting for scan...");
+
+    let lastQrSentAt = Date.now();
+    let refreshes = 0;
+    let sessionSeenAt = 0;
+    const deadline = Date.now() + config.qrTimeoutMs;
+
+    while (Date.now() < deadline) {
+      const cookies = await session.context.cookies("https://www.tiktok.com");
+      const hasSession = cookies.some(
+        (c) => (c.name === "sessionid" || c.name === "sessionid_ss") && Boolean(c.value)
+      );
+
+      if (hasSession) {
+        if (!sessionSeenAt) sessionSeenAt = Date.now();
+        const leftLogin = !session.page.url().includes("/login");
+        if (leftLogin || Date.now() - sessionSeenAt >= 5000) {
+          await session.page.waitForTimeout(2500);
+          const allCookies = await session.context.cookies("https://www.tiktok.com");
+          saveCookiesToFile(allCookies, config.cookiesFile);
+          if (config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
+            saveEncryptedCookies(allCookies, config.encryptedCookiesFile, config.sessionCacheKey);
+          }
+          console.log(`[QR-LOGIN] Saved ${allCookies.length} cookies to ${config.cookiesFile}`);
+          await sendTelegram(
+            telegramBotToken,
+            telegramChatId,
+            `✅ TikTok QR Login thành công! Đã lưu ${allCookies.length} cookies.`
+          );
+          return true;
+        }
+      } else if (Date.now() - lastQrSentAt > 70000 && refreshes < 2 && deadline - Date.now() > 20000) {
+        refreshes += 1;
+        console.log(`[QR-LOGIN] Refreshing QR code (attempt ${refreshes})...`);
+        await session.page.goto(qrUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+        await session.page.waitForTimeout(2500);
+        await dismissModals(session.page.mainFrame());
+        await waitForQrRender(session.page);
+        const refreshedShot = await saveFailureScreenshot(session.page, config.artifactsDir, `qr-refresh-${refreshes}`);
+        if (refreshedShot) {
+          await sendTelegram(
+            telegramBotToken,
+            telegramChatId,
+            "🔄 Mã QR cũ đã quá 70s, gửi lại mã QR mới:",
+            refreshedShot
+          );
+        }
+        lastQrSentAt = Date.now();
+      }
+
+      await session.page.waitForTimeout(2000);
+    }
+
+    const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
+    await sendTelegram(
+      telegramBotToken,
+      telegramChatId,
+      `⏰ Hết ${totalSec}s chờ quét QR. Hãy chạy lại workflow QR Login nếu cần.`,
+      timeoutShot
+    );
+    throw new Error(`QR login timed out after ${totalSec}s`);
   } finally {
     await session.close();
   }

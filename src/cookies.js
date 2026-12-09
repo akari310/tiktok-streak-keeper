@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 
 const SAME_SITE_MAP = {
   strict: "Strict",
@@ -129,4 +131,58 @@ export function loadAllCookies({ cookiesJson, sessionId, cookieRaw, cookiesFile 
 
 export function saveCookiesToFile(cookies, cookiesFile) {
   fs.writeFileSync(cookiesFile, JSON.stringify(cookies, null, 2), "utf8");
+}
+
+function deriveAesKey(secret) {
+  return crypto.createHash("sha256").update(String(secret)).digest();
+}
+
+/** Encrypts normalized cookies with AES-256-GCM for GitHub Actions cache storage. */
+export function encryptCookieBlob(cookies, secret) {
+  if (!secret) throw new Error("Missing encryption secret for cookie cache");
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", deriveAesKey(secret), iv);
+  const plaintext = Buffer.from(JSON.stringify(cookies), "utf8");
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return JSON.stringify({
+    v: 1,
+    iv: iv.toString("base64"),
+    tag: tag.toString("base64"),
+    data: encrypted.toString("base64"),
+  });
+}
+
+export function decryptCookieBlob(payload, secret) {
+  if (!payload || !secret) return [];
+  const parsed = typeof payload === "string" ? JSON.parse(payload) : payload;
+  if (!parsed || parsed.v !== 1 || !parsed.iv || !parsed.tag || !parsed.data) {
+    throw new Error("Unsupported encrypted cookie format");
+  }
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    deriveAesKey(secret),
+    Buffer.from(parsed.iv, "base64")
+  );
+  decipher.setAuthTag(Buffer.from(parsed.tag, "base64"));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(parsed.data, "base64")),
+    decipher.final(),
+  ]);
+  return parseCookieInput(decrypted.toString("utf8"));
+}
+
+export function saveEncryptedCookies(cookies, filePath, secret) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, encryptCookieBlob(cookies, secret), "utf8");
+}
+
+export function loadEncryptedCookies(filePath, secret) {
+  if (!filePath || !secret || !fs.existsSync(filePath)) return [];
+  try {
+    return decryptCookieBlob(fs.readFileSync(filePath, "utf8"), secret);
+  } catch (err) {
+    console.warn(`[WARN] Could not decrypt cached cookies (${err.message}); ignoring cache.`);
+    return [];
+  }
 }

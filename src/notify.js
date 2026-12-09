@@ -51,7 +51,7 @@ async function withRetries(fn, attempts = 3, delayMs = 1500) {
   throw lastErr;
 }
 
-async function sendTelegram(token, chatId, text, screenshotPath) {
+export async function sendTelegram(token, chatId, text, screenshotPath = null) {
   const baseUrl = `https://api.telegram.org/bot${token}`;
 
   if (screenshotPath && fs.existsSync(screenshotPath)) {

@@ -72,6 +72,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
     if (token === "--login") args.mode = "login";
+    else if (token === "--login-qr") args.mode = "login-qr";
     else if (token === "--scan" || token === "--pick") args.mode = "pick";
     else if (token === "--dry-run") args.dryRun = true;
     else if (token === "--force") args.force = true;
@@ -134,6 +135,12 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
       ? path.resolve(rootDir, process.env.PERSISTENT_PROFILE_DIR.trim())
       : null,
     cookiesFile: path.resolve(rootDir, process.env.COOKIES_FILE || "cookies.json"),
+    encryptedCookiesFile: path.resolve(
+      rootDir,
+      process.env.ENCRYPTED_COOKIES_FILE || ".session-cache/cookies.enc"
+    ),
+    sessionCacheKey: (process.env.SESSION_CACHE_KEY || process.env.TELEGRAM_BOT_TOKEN || "").trim(),
+    qrTimeoutMs: Math.max(30, Number(process.env.QR_TIMEOUT_SECONDS || 180)) * 1000,
     friendsFile,
     statusFile: path.resolve(rootDir, process.env.STATUS_FILE || "docs/status.json"),
     artifactsDir: path.resolve(rootDir, "artifacts"),

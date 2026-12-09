@@ -1,8 +1,8 @@
 import { loadConfig } from "./config.js";
-import { loadAllCookies } from "./cookies.js";
+import { loadAllCookies, loadEncryptedCookies } from "./cookies.js";
 import { StreakHistory, maskUsername } from "./history.js";
 import { sendNotifications } from "./notify.js";
-import { runInteractiveLogin, runPickFriends, runSendStreaks } from "./tiktok.js";
+import { runInteractiveLogin, runPickFriends, runQrLogin, runSendStreaks } from "./tiktok.js";
 
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, () => {
@@ -20,14 +20,24 @@ async function main() {
     return;
   }
 
-  const cookies = loadAllCookies({
+  if (config.mode === "login-qr") {
+    await runQrLogin(config);
+    return;
+  }
+
+  const secretCookies = loadAllCookies({
     cookiesJson: config.credentials.cookiesJson,
     sessionId: config.credentials.sessionId,
     cookieRaw: config.credentials.cookieRaw,
     cookiesFile: config.cookiesFile,
   });
+  const cachedCookies = loadEncryptedCookies(config.encryptedCookiesFile, config.sessionCacheKey);
+  const activeCookies = cachedCookies.length > 0 ? cachedCookies : secretCookies;
+  if (cachedCookies.length > 0) {
+    console.log(`[AUTH] Loaded ${cachedCookies.length} cookies from encrypted QR session cache.`);
+  }
 
-  if (cookies.length === 0 && !config.persistentProfileDir) {
+  if (activeCookies.length === 0 && !config.persistentProfileDir) {
     console.error(
       "[ERROR] No TikTok cookies found. Run `npm run login` locally or set TIKTOK_COOKIES_JSON / TIKTOK_SESSION_ID."
     );
@@ -68,7 +78,11 @@ async function main() {
 
   let runResult = { outcome: "ok", error: null, results: [] };
   if (toSend.length > 0) {
-    runResult = await runSendStreaks(config, toSend, history);
+    runResult = await runSendStreaks(config, toSend, history, { cookiesOverride: activeCookies });
+    if (runResult.outcome === "auth_expired" && cachedCookies.length > 0 && secretCookies.length > 0) {
+      console.warn("[AUTH] Cached QR cookies expired; falling back to configured secret cookies...");
+      runResult = await runSendStreaks(config, toSend, history, { cookiesOverride: secretCookies });
+    }
   } else {
     console.log("[DONE] All targets already received today's streak.");
   }

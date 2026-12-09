@@ -11,7 +11,16 @@ import {
   parseFriendsText,
   parseSelectionIndices,
 } from "../src/config.js";
-import { loadAllCookies, normalizeCookie, parseCookieInput, parseRawCookieString } from "../src/cookies.js";
+import {
+  decryptCookieBlob,
+  encryptCookieBlob,
+  loadAllCookies,
+  loadEncryptedCookies,
+  normalizeCookie,
+  parseCookieInput,
+  parseRawCookieString,
+  saveEncryptedCookies,
+} from "../src/cookies.js";
 import { friendKey, getTodayKey, maskUsername, StreakHistory } from "../src/history.js";
 import { buildSummaryMessage, shouldNotify } from "../src/notify.js";
 
@@ -147,5 +156,23 @@ test("loadConfig reads .env and friends.txt from workspace root", () => {
   assert.deepEqual(cfg.messagePool, ["🔥", "✨"]);
   if (prevMsg !== undefined) process.env.MESSAGE = prevMsg;
 
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("parseCliArgs supports --login-qr and encrypted cookie cache round-trip", () => {
+  const qrArgs = parseCliArgs(["--login-qr"]);
+  assert.equal(qrArgs.mode, "login-qr");
+
+  const sample = [{ name: "sessionid", value: "secret_abc", domain: ".tiktok.com", httpOnly: true, secure: true }];
+  const blob = encryptCookieBlob(sample, "bot-token-key");
+  const decrypted = decryptCookieBlob(blob, "bot-token-key");
+  assert.equal(decrypted.length, 1);
+  assert.equal(decrypted[0].value, "secret_abc");
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "streak-enc-"));
+  const encFile = path.join(tmpDir, "cookies.enc");
+  saveEncryptedCookies(sample, encFile, "bot-token-key");
+  assert.equal(loadEncryptedCookies(encFile, "bot-token-key")[0].value, "secret_abc");
+  assert.deepEqual(loadEncryptedCookies(encFile, "wrong-key"), []);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

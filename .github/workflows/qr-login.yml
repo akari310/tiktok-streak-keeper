@@ -1,0 +1,116 @@
+name: TikTok QR Login (Telegram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      timeout_seconds:
+        description: "Thời gian chờ quét QR (giây)"
+        type: string
+        required: false
+        default: "180"
+
+permissions:
+  contents: read
+
+jobs:
+  qr-login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium
+          fi
+          npx playwright install-deps chromium
+
+      - name: Open TikTok QR Login & send photo to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SESSION_CACHE_KEY: ${{ secrets.SESSION_CACHE_KEY }}
+          LANGUAGE: ${{ vars.LANGUAGE || 'vi' }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Ho_Chi_Minh' }}
+          HEADLESS: "true"
+          QR_TIMEOUT_SECONDS: ${{ inputs.timeout_seconds || '180' }}
+        run: node src/index.js --login-qr
+
+      - name: Persist session (GH_PAT secret or encrypted cache fallback)
+        id: persist
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GITHUB_REPO: ${{ github.repository }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ ! -f cookies.json ]; then
+            echo "cookies.json missing after QR login"
+            exit 1
+          fi
+
+          if [ -n "$GH_PAT" ]; then
+            echo "$GH_PAT" | gh auth login --with-token
+            gh secret set TIKTOK_COOKIES_JSON --repo "$GITHUB_REPO" < cookies.json
+            rm -rf .session-cache
+            echo "save_cache=false" >> "$GITHUB_OUTPUT"
+            echo "Updated TIKTOK_COOKIES_JSON secret via GH_PAT."
+            curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              -d "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=🔐 Đã cập nhật thẳng Secret TIKTOK_COOKIES_JSON trên GitHub." >/dev/null || true
+          elif [ -f .session-cache/cookies.enc ]; then
+            echo "save_cache=true" >> "$GITHUB_OUTPUT"
+            echo "Prepared encrypted QR session cache for actions/cache."
+          else
+            echo "save_cache=false" >> "$GITHUB_OUTPUT"
+            echo "Neither GH_PAT nor encrypted cache is available."
+            exit 1
+          fi
+
+      - name: Save encrypted QR session to GitHub Actions cache
+        if: steps.persist.outputs.save_cache == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .session-cache
+          key: tiktok-qr-cookies-${{ github.run_id }}
+
+      - name: Notify cache persistence
+        if: steps.persist.outputs.save_cache == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=💾 Đã lưu cookies mã hóa vào GitHub Actions cache (job 03:00 sẽ tự dùng và duy trì hằng ngày)." >/dev/null || true
+
+      - name: Upload failure screenshots
+        if: failure() && hashFiles('artifacts/*.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-login-screenshots
+          path: artifacts/*.png
+          retention-days: 7
+
+      - name: Cleanup sensitive cookie files
+        if: always()
+        run: rm -f cookies.json

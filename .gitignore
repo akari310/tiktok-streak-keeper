@@ -1,6 +1,7 @@
 node_modules/
 .env
 cookies.json
+.session-cache/
 user_data/
 chrome_profile/
 artifacts/
