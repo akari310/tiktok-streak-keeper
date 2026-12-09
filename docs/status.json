@@ -1,103 +1,113 @@
 {
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
-    "date": "2026-12-09",
-    "at": "2026-12-09T11:41:19.379Z",
+    "date": "2026-12-10",
+    "at": "2026-12-09T20:02:46.786Z",
     "mode": "github-actions",
     "outcome": "ok",
-    "durationMs": 9319,
+    "durationMs": 112405,
     "counts": {
       "total": 8,
-      "sent": 0,
+      "sent": 8,
       "skipped": 0,
       "failed": 0,
-      "notFound": 8
+      "notFound": 0
     },
     "error": null
   },
   "friends": {
     "id_dab16d2ad771": {
       "display": "aj***.h",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-09T11:41:19.082Z",
-      "lastSentDate": "2026-12-09",
-      "lastSentAt": "2026-12-09T11:41:19.082Z",
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:01:34.338Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:01:34.338Z",
       "lastStatus": "sent",
-      "totalSentCount": 9,
+      "totalSentCount": 10,
       "error": null
     },
     "id_7a2eae798771": {
       "display": "kh***ca",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.121Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:58.884Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:01:50.001Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:01:50.001Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     },
     "id_0e198f7845f5": {
       "display": "ho***zz",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.122Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:49.735Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:02:05.669Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:02:05.669Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     },
     "id_13805337709f": {
       "display": "ng***08",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.122Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:11.560Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:02:34.026Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:02:34.026Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     },
     "id_eeb936d16ea0": {
       "display": "_.***__",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.122Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:38.868Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:01:20.029Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:01:20.029Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     },
     "id_087b00e07f83": {
       "display": "_h***09",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.123Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:04.435Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:02:19.134Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:02:19.134Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     },
     "id_b51988cf323d": {
       "display": "he***in",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.123Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:02:06.527Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:01:07.876Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:01:07.876Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     },
     "id_acfe8450840b": {
       "display": "h**l",
-      "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.123Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:19.885Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 3,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-10",
+      "lastAttemptAt": "2026-12-09T20:02:46.704Z",
+      "lastSentDate": "2026-12-10",
+      "lastSentAt": "2026-12-09T20:02:46.704Z",
+      "lastStatus": "sent",
+      "totalSentCount": 4,
+      "error": null
     }
   },
   "dailySummary": [
+    {
+      "date": "2026-12-10",
+      "outcome": "ok",
+      "sent": 8,
+      "skipped": 0,
+      "failed": 0,
+      "notFound": 0,
+      "total": 8,
+      "updatedAt": "2026-12-09T20:02:46.786Z"
+    },
     {
       "date": "2026-12-09",
       "outcome": "partial",
