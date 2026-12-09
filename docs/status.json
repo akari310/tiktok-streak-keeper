@@ -2,10 +2,10 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
     "date": "2026-12-09",
-    "at": "2026-12-08T20:08:30.225Z",
+    "at": "2026-12-09T10:07:37.171Z",
     "mode": "github-actions",
-    "outcome": "partial",
-    "durationMs": 456815,
+    "outcome": "ok",
+    "durationMs": 9585,
     "counts": {
       "total": 8,
       "sent": 0,
@@ -19,12 +19,12 @@
     "id_dab16d2ad771": {
       "display": "aj***.h",
       "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-08T20:08:30.122Z",
-      "lastSentDate": "2026-12-08",
-      "lastSentAt": "2026-12-07T20:01:30.298Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 7,
-      "error": "Conversation not found in inbox"
+      "lastAttemptAt": "2026-12-09T10:07:37.103Z",
+      "lastSentDate": "2026-12-09",
+      "lastSentAt": "2026-12-09T10:07:37.103Z",
+      "lastStatus": "sent",
+      "totalSentCount": 8,
+      "error": null
     },
     "id_7a2eae798771": {
       "display": "kh***ca",
@@ -106,7 +106,7 @@
       "failed": 0,
       "notFound": 8,
       "total": 8,
-      "updatedAt": "2026-12-08T20:08:30.225Z"
+      "updatedAt": "2026-12-09T10:07:37.171Z"
     },
     {
       "date": "2026-12-08",
