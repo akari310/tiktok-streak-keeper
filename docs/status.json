@@ -2,10 +2,10 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
     "date": "2026-12-09",
-    "at": "2026-12-09T10:07:37.171Z",
+    "at": "2026-12-09T11:41:19.379Z",
     "mode": "github-actions",
     "outcome": "ok",
-    "durationMs": 9585,
+    "durationMs": 9319,
     "counts": {
       "total": 8,
       "sent": 0,
@@ -19,11 +19,11 @@
     "id_dab16d2ad771": {
       "display": "aj***.h",
       "lastAttemptDate": "2026-12-09",
-      "lastAttemptAt": "2026-12-09T10:07:37.103Z",
+      "lastAttemptAt": "2026-12-09T11:41:19.082Z",
       "lastSentDate": "2026-12-09",
-      "lastSentAt": "2026-12-09T10:07:37.103Z",
+      "lastSentAt": "2026-12-09T11:41:19.082Z",
       "lastStatus": "sent",
-      "totalSentCount": 8,
+      "totalSentCount": 9,
       "error": null
     },
     "id_7a2eae798771": {
@@ -106,7 +106,7 @@
       "failed": 0,
       "notFound": 8,
       "total": 8,
-      "updatedAt": "2026-12-09T10:07:37.171Z"
+      "updatedAt": "2026-12-09T11:41:19.379Z"
     },
     {
       "date": "2026-12-08",
