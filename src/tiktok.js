@@ -1017,31 +1017,58 @@ async function detectVerifyIdentityPrompt(page) {
     .catch(() => false);
 }
 
-async function clickVerifyChannelOption(page) {
-  // Prefer Email over Phone/Passkey because Gmail OTP arrives reliably without carrier delays.
-  const target = await page
+async function hasOtpRateLimitError(page) {
+  return page
     .evaluate(() => {
-      const patterns = [/email/i, /điện thoại|phone|sms/i];
-      for (const rx of patterns) {
-        let best = null;
-        for (const el of document.querySelectorAll("div, button, li, a")) {
-          const rect = el.getBoundingClientRect();
-          if (rect.width < 120 || rect.height < 32 || rect.height > 130) continue;
-          const txt = (el.innerText || "").trim();
-          if (!txt || !rx.test(txt) || txt.length > 120) continue;
-          if (!best || rect.width * rect.height < best.area) {
-            best = {
-              x: rect.left + rect.width / 2,
-              y: rect.top + rect.height / 2,
-              area: rect.width * rect.height,
-              label: txt.replace(/\s+/g, " "),
-            };
-          }
+      const txt = (document.body?.innerText || "").toLowerCase();
+      return /đã đạt số lần thử tối đa|maximum number of attempts|too many attempts|vui lòng thử lại sau|try again later/.test(txt);
+    })
+    .catch(() => false);
+}
+
+async function clickVerifyBackButton(page) {
+  const pos = await page
+    .evaluate(() => {
+      const modal = document.querySelector('div[role="dialog"], div[class*="TUXModal"], div[class*="Modal"]');
+      const root = modal || document.body;
+      const mRect = root.getBoundingClientRect();
+      for (const el of root.querySelectorAll("button, div[role='button'], svg")) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 12 || r.width > 48 || r.height < 12 || r.height > 48) continue;
+        if (r.left < mRect.left + mRect.width * 0.45 && r.top < mRect.top + mRect.height * 0.25) {
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         }
-        if (best) return best;
       }
       return null;
     })
+    .catch(() => null);
+  if (!pos) return false;
+  await page.mouse.click(pos.x, pos.y);
+  await page.waitForTimeout(1200);
+  return true;
+}
+
+async function clickVerifyRow(page, rx) {
+  const target = await page
+    .evaluate((patternSrc, patternFlags) => {
+      const regex = new RegExp(patternSrc, patternFlags);
+      let best = null;
+      for (const el of document.querySelectorAll("div, button, li, a")) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 120 || rect.height < 32 || rect.height > 130) continue;
+        const txt = (el.innerText || "").trim();
+        if (!txt || !regex.test(txt) || txt.length > 120) continue;
+        if (!best || rect.width * rect.height < best.area) {
+          best = {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            area: rect.width * rect.height,
+            label: txt.replace(/\s+/g, " "),
+          };
+        }
+      }
+      return best;
+    }, rx.source, rx.flags)
     .catch(() => null);
 
   if (!target) return null;
@@ -1059,6 +1086,23 @@ async function clickVerifyChannelOption(page) {
     }
   }
   return target.label;
+}
+
+async function clickVerifyChannelOption(page) {
+  const emailLabel = await clickVerifyRow(page, /email/i);
+  if (emailLabel) {
+    if (!(await hasOtpRateLimitError(page))) {
+      return { label: emailLabel, rateLimited: false };
+    }
+    console.warn("[QR-LOGIN] Email OTP hit rate limit; trying back -> Phone OTP fallback...");
+    await clickVerifyBackButton(page);
+  }
+
+  const phoneLabel = await clickVerifyRow(page, /điện thoại|phone|sms/i);
+  if (phoneLabel) {
+    return { label: phoneLabel, rateLimited: await hasOtpRateLimitError(page) };
+  }
+  return { label: emailLabel || null, rateLimited: await hasOtpRateLimitError(page) };
 }
 
 async function fillOtpAndSubmit(page, code) {
@@ -1103,12 +1147,23 @@ async function fillOtpAndSubmit(page, code) {
 
 async function waitAndSubmitOtpChallenge(session, config) {
   const { telegramBotToken, telegramChatId } = config.notify;
-  const chosenChannel = await clickVerifyChannelOption(session.page);
+  const chosen = await clickVerifyChannelOption(session.page);
   const challengeStartedAt = Date.now();
   await otpRelayRequest(config, "DELETE");
 
   const otpShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-verify-otp");
-  const channelNote = chosenChannel ? ` (${chosenChannel})` : "";
+  if (chosen.rateLimited) {
+    await sendTelegram(
+      telegramBotToken,
+      telegramChatId,
+      "⚠️ TikTok đang báo 'Đã đạt số lần thử tối đa' cho cả Email/SĐT khi log từ máy cloud. Hãy đợi 1–2 tiếng rồi bấm /qr lại (hoặc cập nhật tạm 1 lần cookie từ trình duyệt).",
+      otpShot,
+      { replyMarkup: QR_REFRESH_REPLY_MARKUP }
+    );
+    return "rate_limited";
+  }
+
+  const channelNote = chosen.label ? ` (${chosen.label})` : "";
   await sendTelegram(
     telegramBotToken,
     telegramChatId,
@@ -1119,7 +1174,7 @@ async function waitAndSubmitOtpChallenge(session, config) {
   const otpDeadline = Date.now() + config.otpTimeoutMs;
   while (Date.now() < otpDeadline) {
     const { hasSession } = await readSessionCookies(session.context);
-    if (hasSession) return true;
+    if (hasSession) return "ok";
 
     const relay = await otpRelayRequest(config, "GET", "?consume=1");
     if (relay?.code && (!relay.ts || relay.ts >= challengeStartedAt - 5000)) {
@@ -1129,7 +1184,7 @@ async function waitAndSubmitOtpChallenge(session, config) {
       for (let i = 0; i < 16; i++) {
         await session.page.waitForTimeout(750);
         const state = await readSessionCookies(session.context);
-        if (state.hasSession) return true;
+        if (state.hasSession) return "ok";
       }
 
       const retryShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-otp-retry");
@@ -1144,7 +1199,7 @@ async function waitAndSubmitOtpChallenge(session, config) {
     await session.page.waitForTimeout(2500);
   }
 
-  return false;
+  return "timeout";
 }
 
 const QR_REFRESH_REPLY_MARKUP = {
@@ -1207,6 +1262,7 @@ export async function runQrLogin(config) {
     let captchaNotified = false;
     const deadline = Date.now() + config.qrTimeoutMs;
 
+    let challengeStatus = null;
     while (Date.now() < deadline) {
       const { hasSession } = await readSessionCookies(session.context);
 
@@ -1220,8 +1276,8 @@ export async function runQrLogin(config) {
       } else {
         if (await detectVerifyIdentityPrompt(session.page)) {
           console.log('[QR-LOGIN] Detected 2FA verification screen ("Xác minh đó là bạn").');
-          const verified = await waitAndSubmitOtpChallenge(session, config);
-          if (verified) {
+          challengeStatus = await waitAndSubmitOtpChallenge(session, config);
+          if (challengeStatus === "ok") {
             qrSuccess = await completeQrLogin(session, config);
           }
           break;
@@ -1284,15 +1340,17 @@ export async function runQrLogin(config) {
     }
 
     if (!qrSuccess) {
-      const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
-      await sendTelegram(
-        telegramBotToken,
-        telegramChatId,
-        `⏰ Hết thời gian chờ QR/OTP. Hãy bấm nút hoặc gõ /qr để thử lại nếu cần.`,
-        timeoutShot,
-        { replyMarkup: { inline_keyboard: [[{ text: "🔐 Login lại bằng QR", callback_data: "qr_login" }]] } }
-      );
-      throw new Error(`QR login timed out`);
+      if (challengeStatus !== "rate_limited") {
+        const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
+        await sendTelegram(
+          telegramBotToken,
+          telegramChatId,
+          `⏰ Hết thời gian chờ QR/OTP. Hãy bấm nút hoặc gõ /qr để thử lại nếu cần.`,
+          timeoutShot,
+          { replyMarkup: { inline_keyboard: [[{ text: "🔐 Login lại bằng QR", callback_data: "qr_login" }]] } }
+        );
+      }
+      throw new Error(challengeStatus === "rate_limited" ? "OTP rate-limited by TikTok" : "QR login timed out");
     }
   } finally {
     await otpRelayRequest(config, "DELETE", "?kind=active");
