@@ -1017,6 +1017,24 @@ async function detectVerifyIdentityPrompt(page) {
     .catch(() => false);
 }
 
+async function waitForVerifyOptions(page, timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ready = await page
+      .evaluate(() => {
+        const txt = (document.body?.innerText || "").toLowerCase();
+        return /email|điện thoại|phone|sms/.test(txt);
+      })
+      .catch(() => false);
+    if (ready) {
+      await page.waitForTimeout(500);
+      return true;
+    }
+    await page.waitForTimeout(300);
+  }
+  return false;
+}
+
 async function hasOtpRateLimitError(page) {
   return page
     .evaluate(() => {
@@ -1053,11 +1071,11 @@ async function clickVerifyRow(page, rx) {
     .evaluate((patternSrc, patternFlags) => {
       const regex = new RegExp(patternSrc, patternFlags);
       let best = null;
-      for (const el of document.querySelectorAll("div, button, li, a")) {
+      for (const el of document.querySelectorAll("div, button, li, a, span")) {
         const rect = el.getBoundingClientRect();
-        if (rect.width < 120 || rect.height < 32 || rect.height > 130) continue;
+        if (rect.width < 80 || rect.height < 24 || rect.height > 160) continue;
         const txt = (el.innerText || "").trim();
-        if (!txt || !regex.test(txt) || txt.length > 120) continue;
+        if (!txt || !regex.test(txt) || txt.length > 140) continue;
         if (!best || rect.width * rect.height < best.area) {
           best = {
             x: rect.left + rect.width / 2,
@@ -1071,9 +1089,21 @@ async function clickVerifyRow(page, rx) {
     }, rx.source, rx.flags)
     .catch(() => null);
 
-  if (!target) return null;
-  await page.mouse.click(target.x, target.y);
-  await page.waitForTimeout(2500);
+  let clickedLabel = null;
+  if (target) {
+    await page.mouse.click(target.x, target.y);
+    clickedLabel = target.label;
+  } else {
+    const loc = page.locator("div, button, li, a").filter({ hasText: rx }).last();
+    if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
+      clickedLabel = (await loc.innerText().catch(() => "")).replace(/\s+/g, " ").trim() || rx.source;
+      await loc.click({ timeout: 2500 }).catch(() => {});
+    }
+  }
+
+  if (!clickedLabel) return null;
+  console.log(`[QR-LOGIN] Clicked verification option: ${clickedLabel}`);
+  await page.waitForTimeout(3000);
 
   const sendCodeBtn = page
     .locator('button:has-text("Gửi mã"), button:has-text("Send code"), button:has-text("Nhận mã")')
@@ -1082,23 +1112,26 @@ async function clickVerifyRow(page, rx) {
     const disabled = await sendCodeBtn.isDisabled().catch(() => false);
     if (!disabled) {
       await sendCodeBtn.click({ timeout: 3000 }).catch(() => {});
-      await page.waitForTimeout(2000);
+      await page.waitForTimeout(2500);
     }
   }
-  return target.label;
+  return clickedLabel;
 }
 
 async function clickVerifyChannelOption(page) {
-  const emailLabel = await clickVerifyRow(page, /email/i);
+  await waitForVerifyOptions(page);
+
+  const emailLabel = await clickVerifyRow(page, /email|@gmail|n\*\*\*/i);
   if (emailLabel) {
     if (!(await hasOtpRateLimitError(page))) {
       return { label: emailLabel, rateLimited: false };
     }
-    console.warn("[QR-LOGIN] Email OTP hit rate limit; trying back -> Phone OTP fallback...");
+    console.warn("[QR-LOGIN] Email OTP hit rate limit; clicking back -> Phone OTP fallback...");
     await clickVerifyBackButton(page);
+    await waitForVerifyOptions(page, 3000);
   }
 
-  const phoneLabel = await clickVerifyRow(page, /điện thoại|phone|sms/i);
+  const phoneLabel = await clickVerifyRow(page, /điện thoại|\+84|phone|sms/i);
   if (phoneLabel) {
     return { label: phoneLabel, rateLimited: await hasOtpRateLimitError(page) };
   }
@@ -1152,6 +1185,17 @@ async function waitAndSubmitOtpChallenge(session, config) {
   await otpRelayRequest(config, "DELETE");
 
   const otpShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-verify-otp");
+  if (!chosen.label) {
+    await sendTelegram(
+      telegramBotToken,
+      telegramChatId,
+      "⚠️ Không tự bấm chọn được Email hay Điện thoại trên màn hình xác minh (xem ảnh). Gửi lại /qr để thử lại nhé.",
+      otpShot,
+      { replyMarkup: QR_REFRESH_REPLY_MARKUP }
+    );
+    return "no_channel";
+  }
+
   if (chosen.rateLimited) {
     await sendTelegram(
       telegramBotToken,
@@ -1340,7 +1384,7 @@ export async function runQrLogin(config) {
     }
 
     if (!qrSuccess) {
-      if (challengeStatus !== "rate_limited") {
+      if (challengeStatus !== "rate_limited" && challengeStatus !== "no_channel") {
         const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
         await sendTelegram(
           telegramBotToken,
@@ -1350,7 +1394,13 @@ export async function runQrLogin(config) {
           { replyMarkup: { inline_keyboard: [[{ text: "🔐 Login lại bằng QR", callback_data: "qr_login" }]] } }
         );
       }
-      throw new Error(challengeStatus === "rate_limited" ? "OTP rate-limited by TikTok" : "QR login timed out");
+      throw new Error(
+        challengeStatus === "rate_limited"
+          ? "OTP rate-limited by TikTok"
+          : challengeStatus === "no_channel"
+            ? "Could not select Email/Phone verification option"
+            : "QR login timed out"
+      );
     }
   } finally {
     await otpRelayRequest(config, "DELETE", "?kind=active");
