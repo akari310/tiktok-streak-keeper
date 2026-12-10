@@ -323,36 +323,99 @@ async function findChatInput(root, timeoutMs = 3000) {
   return null;
 }
 
+async function describeInputOverlay(inputLoc) {
+  return inputLoc
+    .evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      if (!hit) return { hasHit: false, insideComposer: false, desc: "none" };
+      const composer = el.closest('[class*="DraftEditor"], [data-e2e="chat-input"]') || el;
+      const insideComposer = hit === el || el.contains(hit) || composer.contains(hit);
+      const cls = typeof hit.className === "string" ? hit.className.trim().split(/\s+/).slice(0, 3).join(".") : "";
+      const desc = `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}${cls ? `.${cls}` : ""}`;
+      return { hasHit: true, insideComposer, desc };
+    })
+    .catch(() => ({ hasHit: false, insideComposer: false, desc: "unknown" }));
+}
+
 async function focusChatInput(page, root, inputLoc) {
   try {
     await inputLoc.click({ timeout: 3000 });
+    return;
   } catch (clickErr) {
     const reason = formatErrorSummary(clickErr);
-    console.warn(`[WARN] Chat input click blocked (${reason}); attempting modal dismiss + direct focus...`);
+    const overlay = await describeInputOverlay(inputLoc);
+    console.warn(
+      `[WARN] Chat input click blocked (overlay=${overlay.desc}, inside=${overlay.insideComposer}): ${reason}`
+    );
+
     await dismissModals(root);
     try {
-      await inputLoc.evaluate((el) => {
+      await inputLoc.click({ timeout: 2000 });
+      return;
+    } catch {
+      // Retry via DOM focus only when no external modal/overlay sits over the composer.
+    }
+
+    if (overlay.hasHit && !overlay.insideComposer) {
+      throw new Error(`Chat input covered by ${overlay.desc}: ${reason}`);
+    }
+
+    await inputLoc
+      .evaluate((el) => {
         el.scrollIntoView({ block: "center", inline: "nearest" });
         el.focus();
-      });
-      await inputLoc.click({ force: true, timeout: 2500 });
-    } catch (fallbackErr) {
-      throw new Error(`Chat input click failed: ${reason} (fallback: ${formatErrorSummary(fallbackErr, 2)})`);
+      })
+      .catch(() => {});
+    await inputLoc.focus().catch(() => {});
+
+    const isFocused = await inputLoc
+      .evaluate((el) => document.activeElement === el || el.contains(document.activeElement))
+      .catch(() => false);
+    if (!isFocused) {
+      throw new Error(`Chat input cannot be focused (overlay=${overlay.desc}): ${reason}`);
     }
   }
 }
 
-async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
-  await focusChatInput(page, root, inputLoc);
-  await page.waitForTimeout(200);
+async function enterTextIntoChatInput(page, inputLoc, text) {
+  const readText = async () => (await inputLoc.innerText().catch(() => "")).trim();
+  const beforeLen = (await readText()).length;
+  const didEnter = (val) => val.length > 0 && (val.includes(text) || val.length > beforeLen);
 
   for (const ch of text) {
     if (ch.codePointAt(0) > 0xffff) {
       await page.keyboard.insertText(ch);
     } else {
-      await page.keyboard.type(ch, { delay: Math.round(typingDelayMs * (0.6 + Math.random() * 0.8)) });
+      await page.keyboard.type(ch, { delay: 40 });
     }
   }
+  await page.waitForTimeout(250);
+  if (didEnter(await readText())) return;
+
+  await inputLoc.focus().catch(() => {});
+  await inputLoc.pressSequentially(text, { delay: 30 }).catch(() => {});
+  await page.waitForTimeout(250);
+  if (didEnter(await readText())) return;
+
+  await inputLoc
+    .evaluate((el, val) => {
+      el.focus();
+      document.execCommand("insertText", false, val);
+    }, text)
+    .catch(() => {});
+  await page.waitForTimeout(250);
+  if (!didEnter(await readText())) {
+    throw new Error("Typed message did not appear in chat input box before submit");
+  }
+}
+
+async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
+  await focusChatInput(page, root, inputLoc);
+  await page.waitForTimeout(Math.max(150, Math.min(300, typingDelayMs * 3)));
+  await enterTextIntoChatInput(page, inputLoc, text);
 
   await page.waitForTimeout(350);
   await page.keyboard.press("Enter");
@@ -373,13 +436,20 @@ async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
       .locator('[data-e2e="chat-send-btn"], button[class*="send"]')
       .first();
     if ((await sendBtn.count().catch(() => 0)) > 0 && (await sendBtn.isVisible().catch(() => false))) {
-      await sendBtn.click({ timeout: 2500 }).catch(() => sendBtn.click({ force: true, timeout: 2500 }).catch(() => {}));
+      await sendBtn.click({ timeout: 2500 }).catch(() => {});
       await page.waitForTimeout(1000);
     }
   }
 
   if (!(await isCleared())) {
     throw new Error("Message remained in input box after Enter, Ctrl+Enter, and Send button");
+  }
+
+  const sendFailedIcon = root
+    .locator('[data-e2e="send-fail"], [aria-label*="Resend"], [aria-label*="Gửi lại"]')
+    .last();
+  if ((await sendFailedIcon.count().catch(() => 0)) > 0 && (await sendFailedIcon.isVisible().catch(() => false))) {
+    throw new Error("TikTok showed send-failed indicator after submitting message");
   }
 }
 
@@ -497,6 +567,7 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
     const root = ready.root;
     const identified = new Map(); // normalized sidebar nickname -> resolved chat key
     const attempts = new Map();
+    const lastTargetErrors = new Map();
     const deadline = Date.now() + config.maxRunMs;
     let prevKey = null;
     let scrolls = 0;
@@ -530,6 +601,7 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
         attempts.set(attemptKey, tries + 1);
 
         clickedAny = true;
+        let currentMatchedTarget = null;
         try {
           await clickConversationSafely(session.page, root, convLoc.nth(idx));
 
@@ -548,6 +620,7 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
             (identity.nickname && pending.has(identity.nickname) && identity.nickname) ||
             null;
           if (!matchedTarget) continue;
+          currentMatchedTarget = matchedTarget;
 
           if (await hasCaptcha(session.page)) {
             const shot = await saveFailureScreenshot(session.page, config.artifactsDir, "captcha");
@@ -595,6 +668,9 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
         } catch (err) {
           const detail = formatErrorSummary(err);
           console.warn(`[WARN] Error processing conversation #${idx}: ${detail}`);
+          if (currentMatchedTarget) {
+            lastTargetErrors.set(currentMatchedTarget, detail);
+          }
           if (await hasCaptcha(session.page)) {
             const shot = await saveFailureScreenshot(session.page, config.artifactsDir, "captcha");
             return {
@@ -626,11 +702,20 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
     }
 
     for (const missing of pending) {
-      if (!config.dryRun) {
-        history.recordFriendResult(missing, "not_found", "Conversation not found in inbox");
+      const recordedErr = lastTargetErrors.get(missing);
+      if (recordedErr) {
+        if (!config.dryRun) {
+          history.recordFriendResult(missing, "failed", recordedErr);
+        }
+        results.push({ username: missing, status: "failed", error: recordedErr });
+        console.warn(`[FAIL] ${labelOf(missing)}: ${recordedErr}`);
+      } else {
+        if (!config.dryRun) {
+          history.recordFriendResult(missing, "not_found", "Conversation not found in inbox");
+        }
+        results.push({ username: missing, status: "not_found", error: "Not found in inbox" });
+        console.warn(`[MISS] ${labelOf(missing)} not found after ${scrolls} scroll rounds.`);
       }
-      results.push({ username: missing, status: "not_found", error: "Not found in inbox" });
-      console.warn(`[MISS] ${labelOf(missing)} not found after ${scrolls} scroll rounds.`);
     }
 
     const hasFailures = results.some((r) => r.status === "failed" || r.status === "not_found");
