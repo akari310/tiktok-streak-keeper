@@ -994,20 +994,31 @@ export async function runQrLogin(config) {
     let lastQrSentAt = Date.now();
     let refreshes = 0;
     let sessionSeenAt = 0;
+    let scannedNotified = false;
+    let captchaNotified = false;
     const deadline = Date.now() + config.qrTimeoutMs;
 
     while (Date.now() < deadline) {
-      const cookies = await session.context.cookies("https://www.tiktok.com");
-      const hasSession = cookies.some(
+      const cookies = await session.context.cookies();
+      const tiktokCookies = cookies.filter((c) => (c.domain || "").includes("tiktok.com"));
+      const hasSession = tiktokCookies.some(
         (c) => (c.name === "sessionid" || c.name === "sessionid_ss") && Boolean(c.value)
       );
 
       if (hasSession) {
         if (!sessionSeenAt) sessionSeenAt = Date.now();
         const leftLogin = !session.page.url().includes("/login");
-        if (leftLogin || Date.now() - sessionSeenAt >= 5000) {
+        if (leftLogin || Date.now() - sessionSeenAt >= 4000) {
+          await session.page
+            .goto(`https://www.tiktok.com/messages?lang=${encodeURIComponent(config.language || "vi")}`, {
+              waitUntil: "domcontentloaded",
+              timeout: 20000,
+            })
+            .catch(() => {});
           await session.page.waitForTimeout(2500);
-          const allCookies = await session.context.cookies("https://www.tiktok.com");
+          const allCookies = (await session.context.cookies()).filter((c) =>
+            (c.domain || "").includes("tiktok.com")
+          );
           saveCookiesToFile(allCookies, config.cookiesFile);
           if (config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
             saveEncryptedCookies(allCookies, config.encryptedCookiesFile, config.sessionCacheKey);
@@ -1021,23 +1032,59 @@ export async function runQrLogin(config) {
           );
           return true;
         }
-      } else if (Date.now() - lastQrSentAt > 70000 && refreshes < 2 && deadline - Date.now() > 20000) {
-        refreshes += 1;
-        console.log(`[QR-LOGIN] Refreshing QR code (attempt ${refreshes})...`);
-        await session.page.goto(qrUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
-        await session.page.waitForTimeout(2500);
-        await dismissModals(session.page.mainFrame());
-        await waitForQrRender(session.page);
-        const refreshedShot = await saveFailureScreenshot(session.page, config.artifactsDir, `qr-refresh-${refreshes}`);
-        if (refreshedShot) {
+      } else {
+        const pageState = await session.page
+          .evaluate(() => {
+            const txt = (document.body?.innerText || "").toLowerCase();
+            return {
+              scanned: /đã quét|scanned|xác nhận đăng nhập trên thiết bị|confirm on your phone/.test(txt),
+              expired: /mã qr đã hết hạn|qr code expired|nhấn để làm mới|click to refresh|đã hết hạn/.test(txt),
+            };
+          })
+          .catch(() => ({ scanned: false, expired: false }));
+
+        if (pageState.scanned && !scannedNotified) {
+          scannedNotified = true;
+          console.log("[QR-LOGIN] QR scanned on mobile, waiting for confirmation...");
+        }
+
+        if (!captchaNotified && (await hasCaptcha(session.page))) {
+          captchaNotified = true;
+          const capShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-captcha");
           await sendTelegram(
             telegramBotToken,
             telegramChatId,
-            "🔄 Mã QR cũ đã quá 70s, gửi lại mã QR mới:",
-            refreshedShot
+            "🚨 TikTok hiện CAPTCHA trên màn hình QR Login:",
+            capShot
           );
         }
-        lastQrSentAt = Date.now();
+
+        const canRefreshExpired =
+          pageState.expired && !pageState.scanned && Date.now() - lastQrSentAt > 15000 && refreshes < 3;
+        if (canRefreshExpired && deadline - Date.now() > 20000) {
+          refreshes += 1;
+          console.log(`[QR-LOGIN] QR expired on page, refreshing (attempt ${refreshes})...`);
+          await session.page.goto(qrUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+          await session.page.waitForTimeout(2500);
+          await dismissModals(session.page.mainFrame());
+          await waitForQrRender(session.page);
+          const refreshedShot = await saveFailureScreenshot(
+            session.page,
+            config.artifactsDir,
+            `qr-refresh-${refreshes}`
+          );
+          if (refreshedShot) {
+            await sendTelegram(
+              telegramBotToken,
+              telegramChatId,
+              "🔄 Mã QR cũ vừa hết hạn, gửi lại mã QR mới:",
+              refreshedShot
+            );
+          }
+          lastQrSentAt = Date.now();
+          scannedNotified = false;
+          captchaNotified = false;
+        }
       }
 
       await session.page.waitForTimeout(2000);

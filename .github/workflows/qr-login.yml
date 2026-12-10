@@ -7,7 +7,7 @@ on:
         description: "Thời gian chờ quét QR (giây)"
         type: string
         required: false
-        default: "180"
+        default: "240"
 
 permissions:
   contents: read
