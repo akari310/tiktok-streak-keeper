@@ -317,6 +317,50 @@ test("auth_expired attaches QR inline button and worker routes /qr, /run, /statu
       envWithKv
     );
     assert.equal((await afterDelete.json()).code, null);
+
+    // refresh_qr callback when active sets refresh flag; when inactive dispatches new qr-login.yml
+    await worker.fetch(
+      new Request("https://bot.test/otp?kind=active", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    calls.length = 0;
+    await worker.fetch(
+      makeReq({ callback_query: { id: "cb2", data: "refresh_qr", message: { chat: { id: 7527959543 } } } }),
+      envWithKv
+    );
+    assert.equal(calls.some((c) => c.url.includes("/workflows/qr-login.yml/dispatches")), false);
+
+    const refreshFlag = await worker.fetch(
+      new Request("https://bot.test/otp?kind=refresh&consume=1", {
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    assert.equal((await refreshFlag.json()).refresh, true);
+    const refreshFlagAgain = await worker.fetch(
+      new Request("https://bot.test/otp?kind=refresh", {
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    assert.equal((await refreshFlagAgain.json()).refresh, false);
+
+    await worker.fetch(
+      new Request("https://bot.test/otp?kind=active", {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    calls.length = 0;
+    await worker.fetch(
+      makeReq({ callback_query: { id: "cb3", data: "refresh_qr", message: { chat: { id: 7527959543 } } } }),
+      envWithKv
+    );
+    assert.ok(calls.some((c) => c.url.includes("/workflows/qr-login.yml/dispatches")));
   } finally {
     globalThis.fetch = origFetch;
   }

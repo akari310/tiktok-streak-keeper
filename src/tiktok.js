@@ -1147,6 +1147,25 @@ async function waitAndSubmitOtpChallenge(session, config) {
   return false;
 }
 
+const QR_REFRESH_REPLY_MARKUP = {
+  inline_keyboard: [[{ text: "🔄 Gửi lại QR", callback_data: "refresh_qr" }]],
+};
+
+async function captureAndSendQr(session, config, shotName, caption) {
+  const shot = await saveFailureScreenshot(session.page, config.artifactsDir, shotName);
+  if (!shot) {
+    throw new Error("Failed to capture QR login screenshot");
+  }
+  await sendTelegram(
+    config.notify.telegramBotToken,
+    config.notify.telegramChatId,
+    caption,
+    shot,
+    { replyMarkup: QR_REFRESH_REPLY_MARKUP }
+  );
+  return shot;
+}
+
 /**
  * Opens TikTok QR login page, sends QR screenshot to Telegram, and waits for mobile scan + optional 2FA OTP.
  */
@@ -1160,6 +1179,7 @@ export async function runQrLogin(config) {
     fs.rmSync(config.persistentProfileDir, { recursive: true, force: true });
   }
   await otpRelayRequest(config, "DELETE");
+  await otpRelayRequest(config, "PUT", "?kind=active");
 
   const qrUrl = `https://www.tiktok.com/login/qrcode?lang=${encodeURIComponent(config.language || "vi")}`;
   const session = await openBrowserSession(config, { injectCookies: false });
@@ -1171,17 +1191,12 @@ export async function runQrLogin(config) {
     await dismissModals(session.page.mainFrame());
     await waitForQrRender(session.page);
 
-    const firstShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-login");
-    if (!firstShot) {
-      throw new Error("Failed to capture QR login screenshot");
-    }
-
     const totalSec = Math.round(config.qrTimeoutMs / 1000);
-    await sendTelegram(
-      telegramBotToken,
-      telegramChatId,
-      `📱 Mở TikTok trên điện thoại → Quét mã QR này để đăng nhập bot (chờ tối đa ${totalSec}s).`,
-      firstShot
+    await captureAndSendQr(
+      session,
+      config,
+      "qr-login",
+      `📱 Mở TikTok trên điện thoại → Quét mã QR này để đăng nhập bot (chờ tối đa ${totalSec}s).`
     );
     console.log("[QR-LOGIN] Sent QR screenshot to Telegram. Waiting for scan...");
 
@@ -1234,32 +1249,31 @@ export async function runQrLogin(config) {
             telegramBotToken,
             telegramChatId,
             "🚨 TikTok hiện CAPTCHA trên màn hình QR Login:",
-            capShot
+            capShot,
+            { replyMarkup: QR_REFRESH_REPLY_MARKUP }
           );
         }
 
-        const canRefreshExpired =
+        const manualReq = await otpRelayRequest(config, "GET", "?kind=refresh&consume=1");
+        const manualRefresh = Boolean(manualReq?.refresh);
+        const expiredRefresh =
           pageState.expired && !pageState.scanned && Date.now() - lastQrSentAt > 15000 && refreshes < 3;
-        if (canRefreshExpired && deadline - Date.now() > 20000) {
+
+        if ((manualRefresh || expiredRefresh) && deadline - Date.now() > 10000) {
           refreshes += 1;
-          console.log(`[QR-LOGIN] QR expired on page, refreshing (attempt ${refreshes})...`);
+          console.log(
+            `[QR-LOGIN] Refreshing QR (${manualRefresh ? "manual button" : "expired"}, attempt ${refreshes})...`
+          );
           await session.page.goto(qrUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
           await session.page.waitForTimeout(2500);
           await dismissModals(session.page.mainFrame());
           await waitForQrRender(session.page);
-          const refreshedShot = await saveFailureScreenshot(
-            session.page,
-            config.artifactsDir,
-            `qr-refresh-${refreshes}`
+          await captureAndSendQr(
+            session,
+            config,
+            `qr-refresh-${refreshes}`,
+            manualRefresh ? "🔄 Mã QR mới theo yêu cầu của bạn:" : "🔄 Mã QR cũ vừa hết hạn, gửi lại mã QR mới:"
           );
-          if (refreshedShot) {
-            await sendTelegram(
-              telegramBotToken,
-              telegramChatId,
-              "🔄 Mã QR cũ vừa hết hạn, gửi lại mã QR mới:",
-              refreshedShot
-            );
-          }
           lastQrSentAt = Date.now();
           scannedNotified = false;
           captchaNotified = false;
@@ -1274,12 +1288,14 @@ export async function runQrLogin(config) {
       await sendTelegram(
         telegramBotToken,
         telegramChatId,
-        `⏰ Hết thời gian chờ QR/OTP. Hãy gõ /qr để thử lại nếu cần.`,
-        timeoutShot
+        `⏰ Hết thời gian chờ QR/OTP. Hãy bấm nút hoặc gõ /qr để thử lại nếu cần.`,
+        timeoutShot,
+        { replyMarkup: { inline_keyboard: [[{ text: "🔐 Login lại bằng QR", callback_data: "qr_login" }]] } }
       );
       throw new Error(`QR login timed out`);
     }
   } finally {
+    await otpRelayRequest(config, "DELETE", "?kind=active");
     await session.close();
   }
 

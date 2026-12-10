@@ -184,10 +184,37 @@ async function handleOtpRelayRequest(request, env, url) {
     return Response.json({ ok: false, error: "BOT_KV binding is missing" }, { status: 503 });
   }
 
-  if (request.method === "DELETE") {
-    await env.BOT_KV.delete("pending_otp");
-    return Response.json({ ok: true, cleared: true });
+  const kind = url.searchParams.get("kind") || "otp";
+
+  if (request.method === "PUT" && kind === "active") {
+    await env.BOT_KV.put("qr_active", JSON.stringify({ ts: Date.now() }), { expirationTtl: 260 });
+    return Response.json({ ok: true, active: true });
   }
+
+  if (request.method === "DELETE") {
+    if (kind === "active") {
+      await Promise.all([env.BOT_KV.delete("qr_active"), env.BOT_KV.delete("qr_refresh_req")]);
+      return Response.json({ ok: true, cleared: "active" });
+    }
+    await env.BOT_KV.delete("pending_otp");
+    return Response.json({ ok: true, cleared: "otp" });
+  }
+
+  if (request.method === "GET" && kind === "refresh") {
+    const raw = await env.BOT_KV.get("qr_refresh_req");
+    if (!raw) return Response.json({ ok: true, refresh: false });
+    if (url.searchParams.get("consume") === "1") {
+      await env.BOT_KV.delete("qr_refresh_req");
+    }
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = { ts: 0 };
+    }
+    return Response.json({ ok: true, refresh: true, ts: parsed?.ts || 0 });
+  }
+
   if (request.method === "GET") {
     const raw = await env.BOT_KV.get("pending_otp");
     if (!raw) return Response.json({ ok: true, code: null });
@@ -251,6 +278,25 @@ export default {
           text: "Đang bật QR Login...",
         });
         await handleQrTrigger(env, chatId);
+      } else if (cb.data === "refresh_qr") {
+        const isActive = env.BOT_KV ? await env.BOT_KV.get("qr_active") : null;
+        if (isActive && env.BOT_KV) {
+          await env.BOT_KV.put("qr_refresh_req", JSON.stringify({ ts: Date.now() }), { expirationTtl: 120 });
+          await telegramApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: "Đang tải lại mã QR mới...",
+          });
+          await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+            chat_id: chatId,
+            text: "🔄 Đang tạo lại mã QR mới (~3 giây)...",
+          });
+        } else {
+          await telegramApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: "Phiên cũ đã đóng, đang mở QR mới...",
+          });
+          await handleQrTrigger(env, chatId);
+        }
       } else {
         await telegramApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
           callback_query_id: cb.id,
