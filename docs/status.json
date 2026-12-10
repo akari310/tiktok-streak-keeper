@@ -2,14 +2,14 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
     "date": "2026-12-11",
-    "at": "2026-12-10T17:04:59.078Z",
+    "at": "2026-12-10T20:00:55.053Z",
     "mode": "github-actions",
     "outcome": "ok",
-    "durationMs": 100485,
+    "durationMs": 29,
     "counts": {
       "total": 8,
-      "sent": 8,
-      "skipped": 0,
+      "sent": 0,
+      "skipped": 8,
       "failed": 0,
       "notFound": 0
     },
@@ -101,12 +101,12 @@
     {
       "date": "2026-12-11",
       "outcome": "ok",
-      "sent": 8,
-      "skipped": 0,
+      "sent": 0,
+      "skipped": 8,
       "failed": 0,
       "notFound": 0,
       "total": 8,
-      "updatedAt": "2026-12-10T17:04:59.078Z"
+      "updatedAt": "2026-12-10T20:00:55.053Z"
     },
     {
       "date": "2026-12-10",
