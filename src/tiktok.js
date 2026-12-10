@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
@@ -954,8 +955,200 @@ async function waitForQrRender(page) {
   }
 }
 
+export function deriveOtpRelayToken(botToken) {
+  return crypto.createHash("sha256").update(`otp-relay:${String(botToken || "")}`).digest("hex");
+}
+
+async function otpRelayRequest(config, method, query = "") {
+  if (!config.otpRelayUrl || !config.notify?.telegramBotToken) return null;
+  try {
+    const res = await fetch(`${config.otpRelayUrl}/otp${query}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${deriveOtpRelayToken(config.notify.telegramBotToken)}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    return res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
+async function readSessionCookies(context) {
+  const cookies = await context.cookies();
+  const tiktokCookies = cookies.filter((c) => (c.domain || "").includes("tiktok.com"));
+  const hasSession = tiktokCookies.some(
+    (c) => (c.name === "sessionid" || c.name === "sessionid_ss") && Boolean(c.value)
+  );
+  return { tiktokCookies, hasSession };
+}
+
+async function completeQrLogin(session, config) {
+  const { telegramBotToken, telegramChatId } = config.notify;
+  await session.page
+    .goto(`https://www.tiktok.com/messages?lang=${encodeURIComponent(config.language || "vi")}`, {
+      waitUntil: "domcontentloaded",
+      timeout: 20000,
+    })
+    .catch(() => {});
+  await session.page.waitForTimeout(2500);
+  const { tiktokCookies } = await readSessionCookies(session.context);
+  saveCookiesToFile(tiktokCookies, config.cookiesFile);
+  if (config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
+    saveEncryptedCookies(tiktokCookies, config.encryptedCookiesFile, config.sessionCacheKey);
+  }
+  console.log(`[QR-LOGIN] Saved ${tiktokCookies.length} cookies to ${config.cookiesFile}`);
+  await sendTelegram(
+    telegramBotToken,
+    telegramChatId,
+    `✅ TikTok QR Login thành công! Đã lưu ${tiktokCookies.length} cookies.`
+  );
+  return true;
+}
+
+async function detectVerifyIdentityPrompt(page) {
+  return page
+    .evaluate(() => {
+      const txt = (document.body?.innerText || "").toLowerCase();
+      return /xác minh đó là bạn|verify it's you|verify your identity|phương thức xác minh/.test(txt);
+    })
+    .catch(() => false);
+}
+
+async function clickVerifyChannelOption(page) {
+  // Prefer Email over Phone/Passkey because Gmail OTP arrives reliably without carrier delays.
+  const target = await page
+    .evaluate(() => {
+      const patterns = [/email/i, /điện thoại|phone|sms/i];
+      for (const rx of patterns) {
+        let best = null;
+        for (const el of document.querySelectorAll("div, button, li, a")) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 120 || rect.height < 32 || rect.height > 130) continue;
+          const txt = (el.innerText || "").trim();
+          if (!txt || !rx.test(txt) || txt.length > 120) continue;
+          if (!best || rect.width * rect.height < best.area) {
+            best = {
+              x: rect.left + rect.width / 2,
+              y: rect.top + rect.height / 2,
+              area: rect.width * rect.height,
+              label: txt.replace(/\s+/g, " "),
+            };
+          }
+        }
+        if (best) return best;
+      }
+      return null;
+    })
+    .catch(() => null);
+
+  if (!target) return null;
+  await page.mouse.click(target.x, target.y);
+  await page.waitForTimeout(2500);
+
+  const sendCodeBtn = page
+    .locator('button:has-text("Gửi mã"), button:has-text("Send code"), button:has-text("Nhận mã")')
+    .first();
+  if ((await sendCodeBtn.count().catch(() => 0)) > 0 && (await sendCodeBtn.isVisible().catch(() => false))) {
+    const disabled = await sendCodeBtn.isDisabled().catch(() => false);
+    if (!disabled) {
+      await sendCodeBtn.click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(2000);
+    }
+  }
+  return target.label;
+}
+
+async function fillOtpAndSubmit(page, code) {
+  const inputs = page.locator(
+    'input[autocomplete="one-time-code"], input[maxlength="6"], input[inputmode="numeric"], input[placeholder*="mã" i], input[placeholder*="code" i], input[type="tel"], input[type="text"], div[role="dialog"] input'
+  );
+  const visibleLocs = [];
+  const count = await inputs.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    const loc = inputs.nth(i);
+    if (await loc.isVisible().catch(() => false)) {
+      visibleLocs.push(loc);
+    }
+  }
+  if (visibleLocs.length === 0) {
+    throw new Error("OTP input box not found on verification screen");
+  }
+
+  if (visibleLocs.length >= 4 && visibleLocs.length <= 8) {
+    await visibleLocs[0].click({ timeout: 2500 });
+    await page.keyboard.type(code, { delay: 80 });
+  } else {
+    const box = visibleLocs[0];
+    await box.click({ timeout: 2500 });
+    await box.fill("").catch(() => {});
+    await box.pressSequentially(code, { delay: 70 });
+  }
+
+  await page.waitForTimeout(1500);
+  const submitBtn = page
+    .locator(
+      'button:has-text("Tiếp theo"), button:has-text("Xác nhận"), button:has-text("Gửi"), button:has-text("Next"), button:has-text("Continue"), button:has-text("Verify"), button[type="submit"]'
+    )
+    .first();
+  if ((await submitBtn.count().catch(() => 0)) > 0 && (await submitBtn.isVisible().catch(() => false))) {
+    const disabled = await submitBtn.isDisabled().catch(() => false);
+    if (!disabled) {
+      await submitBtn.click({ timeout: 2500 }).catch(() => {});
+    }
+  }
+}
+
+async function waitAndSubmitOtpChallenge(session, config) {
+  const { telegramBotToken, telegramChatId } = config.notify;
+  const chosenChannel = await clickVerifyChannelOption(session.page);
+  const challengeStartedAt = Date.now();
+  await otpRelayRequest(config, "DELETE");
+
+  const otpShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-verify-otp");
+  const channelNote = chosenChannel ? ` (${chosenChannel})` : "";
+  await sendTelegram(
+    telegramBotToken,
+    telegramChatId,
+    `✉️ TikTok yêu cầu xác minh danh tính${channelNote}! Nhập mã OTP 6 số trực tiếp vào chat này (chờ tối đa ${Math.round(config.otpTimeoutMs / 1000)}s, vd: 123456).`,
+    otpShot
+  );
+
+  const otpDeadline = Date.now() + config.otpTimeoutMs;
+  while (Date.now() < otpDeadline) {
+    const { hasSession } = await readSessionCookies(session.context);
+    if (hasSession) return true;
+
+    const relay = await otpRelayRequest(config, "GET", "?consume=1");
+    if (relay?.code && (!relay.ts || relay.ts >= challengeStartedAt - 5000)) {
+      console.log("[QR-LOGIN] Received OTP code from Telegram relay, filling...");
+      await fillOtpAndSubmit(session.page, String(relay.code));
+
+      for (let i = 0; i < 16; i++) {
+        await session.page.waitForTimeout(750);
+        const state = await readSessionCookies(session.context);
+        if (state.hasSession) return true;
+      }
+
+      const retryShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-otp-retry");
+      await sendTelegram(
+        telegramBotToken,
+        telegramChatId,
+        "⚠️ Đã nhập mã OTP nhưng vẫn chưa đăng nhập xong (xem ảnh). Nếu sai mã hoặc mã mới về, nhắn lại 6 số khác vào đây:",
+        retryShot
+      );
+    }
+
+    await session.page.waitForTimeout(2500);
+  }
+
+  return false;
+}
+
 /**
- * Opens TikTok QR login page, sends QR screenshot to Telegram, and waits for mobile scan.
+ * Opens TikTok QR login page, sends QR screenshot to Telegram, and waits for mobile scan + optional 2FA OTP.
  */
 export async function runQrLogin(config) {
   const { telegramBotToken, telegramChatId } = config.notify;
@@ -966,6 +1159,7 @@ export async function runQrLogin(config) {
   if (config.persistentProfileDir) {
     fs.rmSync(config.persistentProfileDir, { recursive: true, force: true });
   }
+  await otpRelayRequest(config, "DELETE");
 
   const qrUrl = `https://www.tiktok.com/login/qrcode?lang=${encodeURIComponent(config.language || "vi")}`;
   const session = await openBrowserSession(config, { injectCookies: false });
@@ -999,40 +1193,25 @@ export async function runQrLogin(config) {
     const deadline = Date.now() + config.qrTimeoutMs;
 
     while (Date.now() < deadline) {
-      const cookies = await session.context.cookies();
-      const tiktokCookies = cookies.filter((c) => (c.domain || "").includes("tiktok.com"));
-      const hasSession = tiktokCookies.some(
-        (c) => (c.name === "sessionid" || c.name === "sessionid_ss") && Boolean(c.value)
-      );
+      const { hasSession } = await readSessionCookies(session.context);
 
       if (hasSession) {
         if (!sessionSeenAt) sessionSeenAt = Date.now();
         const leftLogin = !session.page.url().includes("/login");
         if (leftLogin || Date.now() - sessionSeenAt >= 4000) {
-          await session.page
-            .goto(`https://www.tiktok.com/messages?lang=${encodeURIComponent(config.language || "vi")}`, {
-              waitUntil: "domcontentloaded",
-              timeout: 20000,
-            })
-            .catch(() => {});
-          await session.page.waitForTimeout(2500);
-          const allCookies = (await session.context.cookies()).filter((c) =>
-            (c.domain || "").includes("tiktok.com")
-          );
-          saveCookiesToFile(allCookies, config.cookiesFile);
-          if (config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
-            saveEncryptedCookies(allCookies, config.encryptedCookiesFile, config.sessionCacheKey);
-          }
-          console.log(`[QR-LOGIN] Saved ${allCookies.length} cookies to ${config.cookiesFile}`);
-          qrSuccess = true;
-          await sendTelegram(
-            telegramBotToken,
-            telegramChatId,
-            `✅ TikTok QR Login thành công! Đã lưu ${allCookies.length} cookies.`
-          );
-          return true;
+          qrSuccess = await completeQrLogin(session, config);
+          break;
         }
       } else {
+        if (await detectVerifyIdentityPrompt(session.page)) {
+          console.log('[QR-LOGIN] Detected 2FA verification screen ("Xác minh đó là bạn").');
+          const verified = await waitAndSubmitOtpChallenge(session, config);
+          if (verified) {
+            qrSuccess = await completeQrLogin(session, config);
+          }
+          break;
+        }
+
         const pageState = await session.page
           .evaluate(() => {
             const txt = (document.body?.innerText || "").toLowerCase();
@@ -1090,14 +1269,16 @@ export async function runQrLogin(config) {
       await session.page.waitForTimeout(2000);
     }
 
-    const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
-    await sendTelegram(
-      telegramBotToken,
-      telegramChatId,
-      `⏰ Hết ${totalSec}s chờ quét QR. Hãy chạy lại workflow QR Login nếu cần.`,
-      timeoutShot
-    );
-    throw new Error(`QR login timed out after ${totalSec}s`);
+    if (!qrSuccess) {
+      const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
+      await sendTelegram(
+        telegramBotToken,
+        telegramChatId,
+        `⏰ Hết thời gian chờ QR/OTP. Hãy gõ /qr để thử lại nếu cần.`,
+        timeoutShot
+      );
+      throw new Error(`QR login timed out`);
+    }
   } finally {
     await session.close();
   }

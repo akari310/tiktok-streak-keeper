@@ -144,7 +144,11 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
       process.env.ENCRYPTED_PROFILE_FILE || ".session-cache/profile.enc"
     ),
     sessionCacheKey: (process.env.SESSION_CACHE_KEY || process.env.TELEGRAM_BOT_TOKEN || "").trim(),
-    qrTimeoutMs: Math.max(30, Number(process.env.QR_TIMEOUT_SECONDS || 180)) * 1000,
+    qrTimeoutMs: Math.max(30, Number(process.env.QR_TIMEOUT_SECONDS || 240)) * 1000,
+    otpRelayUrl: (process.env.OTP_RELAY_URL || "https://tiktok-streak-tele-bot.akari310.workers.dev")
+      .trim()
+      .replace(/\/+$/, ""),
+    otpTimeoutMs: Math.max(60, Number(process.env.OTP_TIMEOUT_SECONDS || 180)) * 1000,
     friendsFile,
     statusFile: path.resolve(rootDir, process.env.STATUS_FILE || "docs/status.json"),
     artifactsDir: path.resolve(rootDir, "artifacts"),

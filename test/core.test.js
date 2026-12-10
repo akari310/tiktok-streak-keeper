@@ -25,6 +25,7 @@ import {
 } from "../src/cookies.js";
 import { friendKey, getTodayKey, maskUsername, StreakHistory } from "../src/history.js";
 import { buildReplyMarkupForOutcome, buildSummaryMessage, shouldNotify } from "../src/notify.js";
+import { deriveOtpRelayToken } from "../src/tiktok.js";
 import worker from "../worker/src/index.js";
 
 test("normalizeUsername and parseFriendsText deduplicate and strip comments/@", () => {
@@ -258,6 +259,64 @@ test("auth_expired attaches QR inline button and worker routes /qr, /run, /statu
     await worker.fetch(makeReq({ message: { chat: { id: 7527959543 }, text: "/status" } }), env);
     const tgSend = calls.find((c) => c.url.includes("/sendMessage"));
     assert.ok(tgSend && JSON.parse(tgSend.body).text.includes("Sent: 1"));
+
+    // OTP KV store, auth enforcement, consume-once, and DELETE clear
+    const kvStore = new Map();
+    const envWithKv = {
+      ...env,
+      BOT_KV: {
+        async put(k, v) {
+          kvStore.set(k, v);
+        },
+        async get(k) {
+          return kvStore.get(k) ?? null;
+        },
+        async delete(k) {
+          kvStore.delete(k);
+        },
+      },
+    };
+
+    const unauthOtp = await worker.fetch(
+      new Request("https://bot.test/otp", { headers: { authorization: "Bearer wrong" } }),
+      envWithKv
+    );
+    assert.equal(unauthOtp.status, 401);
+
+    await worker.fetch(makeReq({ message: { chat: { id: 7527959543 }, text: "654321" } }), envWithKv);
+    const relayToken = deriveOtpRelayToken(env.TELEGRAM_BOT_TOKEN);
+    const firstRead = await worker.fetch(
+      new Request("https://bot.test/otp?consume=1", {
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    const firstJson = await firstRead.json();
+    assert.equal(firstJson.code, "654321");
+
+    const secondRead = await worker.fetch(
+      new Request("https://bot.test/otp?consume=1", {
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    assert.equal((await secondRead.json()).code, null);
+
+    await worker.fetch(makeReq({ message: { chat: { id: 7527959543 }, text: "/otp 112233" } }), envWithKv);
+    await worker.fetch(
+      new Request("https://bot.test/otp", {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    const afterDelete = await worker.fetch(
+      new Request("https://bot.test/otp", {
+        headers: { authorization: `Bearer ${relayToken}` },
+      }),
+      envWithKv
+    );
+    assert.equal((await afterDelete.json()).code, null);
   } finally {
     globalThis.fetch = origFetch;
   }

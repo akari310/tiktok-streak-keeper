@@ -9,6 +9,12 @@
       "enabled": true
     }
   },
+  "kv_namespaces": [
+    {
+      "binding": "BOT_KV",
+      "id": "c897df104cad4d2d8cce53a9f9ba152f"
+    }
+  ],
   "vars": {
     "GITHUB_REPO": "akari310/tiktok-streak-keeper",
     "GITHUB_REF": "main",

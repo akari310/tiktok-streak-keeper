@@ -53,7 +53,9 @@ jobs:
           LANGUAGE: ${{ vars.LANGUAGE || 'vi' }}
           TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Ho_Chi_Minh' }}
           HEADLESS: "true"
-          QR_TIMEOUT_SECONDS: ${{ inputs.timeout_seconds || '180' }}
+          QR_TIMEOUT_SECONDS: ${{ inputs.timeout_seconds || '240' }}
+          OTP_RELAY_URL: ${{ vars.OTP_RELAY_URL || 'https://tiktok-streak-tele-bot.akari310.workers.dev' }}
+          OTP_TIMEOUT_SECONDS: "180"
         run: node src/index.js --login-qr
 
       - name: Persist session (GH_PAT secret or encrypted cache fallback)

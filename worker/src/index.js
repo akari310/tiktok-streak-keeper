@@ -14,6 +14,19 @@ async function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
+async function deriveOtpRelayAuth(botToken) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(`otp-relay:${String(botToken || "")}`));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function extractOtpCode(rawText) {
+  const trimmed = String(rawText || "").trim();
+  const cmdMatch = trimmed.match(/^\/otp(?:@\S+)?\s+(\d{4,8})$/i);
+  if (cmdMatch) return cmdMatch[1];
+  const bareMatch = trimmed.match(/^\d{4,8}$/);
+  return bareMatch ? bareMatch[0] : null;
+}
+
 async function telegramApi(token, method, payload) {
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
@@ -143,8 +156,61 @@ async function handleStatusCommand(env, chatId) {
   });
 }
 
+async function storeOtpAndNotify(env, chatId, code) {
+  if (!env.BOT_KV) {
+    await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+      chat_id: chatId,
+      text: "❌ Worker chưa gắn KV nên chưa chuyển được mã OTP.",
+    });
+    return;
+  }
+  await env.BOT_KV.put("pending_otp", JSON.stringify({ code, ts: Date.now() }), {
+    expirationTtl: 300,
+  });
+  await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+    chat_id: chatId,
+    text: `📩 Đã nhận mã OTP ${code} — đang chuyển cho GitHub Actions nhập...`,
+  });
+}
+
+async function handleOtpRelayRequest(request, env, url) {
+  const authHeader = request.headers.get("authorization") || "";
+  const provided = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const expected = await deriveOtpRelayAuth(env.TELEGRAM_BOT_TOKEN);
+  if (!env.TELEGRAM_BOT_TOKEN || !(await constantTimeEqual(provided, expected))) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+  if (!env.BOT_KV) {
+    return Response.json({ ok: false, error: "BOT_KV binding is missing" }, { status: 503 });
+  }
+
+  if (request.method === "DELETE") {
+    await env.BOT_KV.delete("pending_otp");
+    return Response.json({ ok: true, cleared: true });
+  }
+  if (request.method === "GET") {
+    const raw = await env.BOT_KV.get("pending_otp");
+    if (!raw) return Response.json({ ok: true, code: null });
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = { code: raw, ts: 0 };
+    }
+    if (url.searchParams.get("consume") === "1") {
+      await env.BOT_KV.delete("pending_otp");
+    }
+    return Response.json({ ok: true, code: parsed?.code || null, ts: parsed?.ts || 0 });
+  }
+  return new Response("Method Not Allowed", { status: 405 });
+}
+
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/otp") {
+      return handleOtpRelayRequest(request, env, url);
+    }
     if (request.method === "GET") {
       return Response.json({ ok: true, service: "tiktok-streak-tele-bot" });
     }
@@ -203,6 +269,12 @@ export default {
       return Response.json({ ok: true });
     }
 
+    const standaloneOtp = extractOtpCode(msg.text);
+    if (standaloneOtp && !msg.text.trim().startsWith("/")) {
+      await storeOtpAndNotify(env, chatId, standaloneOtp);
+      return Response.json({ ok: true });
+    }
+
     const parsed = parseCommand(msg.text);
     if (!parsed) {
       return Response.json({ ok: true });
@@ -210,6 +282,16 @@ export default {
 
     if (parsed.command === "/qr") {
       await handleQrTrigger(env, chatId);
+    } else if (parsed.command === "/otp") {
+      const code = extractOtpCode(msg.text);
+      if (!code) {
+        await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Dùng đúng dạng `/otp 123456` (hoặc nhắn thẳng 6 số `123456`).",
+        });
+      } else {
+        await storeOtpAndNotify(env, chatId, code);
+      }
     } else if (parsed.command === "/run") {
       await handleRunTrigger(env, chatId, parsed.args);
     } else if (parsed.command === "/status") {
@@ -220,6 +302,7 @@ export default {
         text: [
           "🤖 TikTok Streak Keeper Bot",
           "/qr — Mở QR Login và gửi mã QR vào đây",
+          "/otp 123456 — Gửi mã xác minh 6 số (hoặc nhắn thẳng 6 số)",
           "/run — Chạy giữ chuỗi ngay (hoặc `/run force`, `/run username`)",
           "/status — Xem trạng thái lần chạy gần nhất",
         ].join("\n"),
