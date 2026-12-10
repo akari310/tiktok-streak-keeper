@@ -52,7 +52,7 @@ async function withRetries(fn, attempts = 3, delayMs = 1500) {
 }
 
 export function buildReplyMarkupForOutcome(outcome) {
-  if (outcome !== "auth_expired") return null;
+  if (outcome !== "auth_expired" && outcome !== "account_risk") return null;
   return {
     inline_keyboard: [[{ text: "🔐 Login lại bằng QR", callback_data: "qr_login" }]],
   };

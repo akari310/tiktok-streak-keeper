@@ -19,7 +19,9 @@ import {
   normalizeCookie,
   parseCookieInput,
   parseRawCookieString,
+  restoreEncryptedProfileDir,
   saveEncryptedCookies,
+  saveEncryptedProfileDir,
 } from "../src/cookies.js";
 import { friendKey, getTodayKey, maskUsername, StreakHistory } from "../src/history.js";
 import { buildReplyMarkupForOutcome, buildSummaryMessage, shouldNotify } from "../src/notify.js";
@@ -175,12 +177,26 @@ test("parseCliArgs supports --login-qr and encrypted cookie cache round-trip", (
   saveEncryptedCookies(sample, encFile, "bot-token-key");
   assert.equal(loadEncryptedCookies(encFile, "bot-token-key")[0].value, "secret_abc");
   assert.deepEqual(loadEncryptedCookies(encFile, "wrong-key"), []);
+
+  const profileDir = path.join(tmpDir, "browser-profile");
+  const restoredDir = path.join(tmpDir, "restored", "browser-profile");
+  const profileEnc = path.join(tmpDir, "profile.enc");
+  fs.mkdirSync(path.join(profileDir, "Default"), { recursive: true });
+  fs.mkdirSync(path.join(profileDir, "Cache"), { recursive: true });
+  fs.writeFileSync(path.join(profileDir, "Default", "LocalStorage.txt"), "trusted_device", "utf8");
+  fs.writeFileSync(path.join(profileDir, "Cache", "skip.bin"), "ignored", "utf8");
+  assert.equal(saveEncryptedProfileDir(profileDir, profileEnc, "bot-token-key"), true);
+  assert.equal(restoreEncryptedProfileDir(profileEnc, restoredDir, "bot-token-key"), true);
+  assert.equal(fs.readFileSync(path.join(restoredDir, "Default", "LocalStorage.txt"), "utf8"), "trusted_device");
+  assert.equal(fs.existsSync(path.join(restoredDir, "Cache", "skip.bin")), false);
+  assert.equal(restoreEncryptedProfileDir(profileEnc, restoredDir, "wrong-key"), false);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 test("auth_expired attaches QR inline button and worker routes /qr, /run, /status", async () => {
   const markup = buildReplyMarkupForOutcome("auth_expired");
   assert.equal(markup.inline_keyboard[0][0].callback_data, "qr_login");
+  assert.equal(buildReplyMarkupForOutcome("account_risk").inline_keyboard[0][0].callback_data, "qr_login");
   assert.equal(buildReplyMarkupForOutcome("partial"), null);
 
   const env = {

@@ -139,6 +139,10 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
       rootDir,
       process.env.ENCRYPTED_COOKIES_FILE || ".session-cache/cookies.enc"
     ),
+    encryptedProfileFile: path.resolve(
+      rootDir,
+      process.env.ENCRYPTED_PROFILE_FILE || ".session-cache/profile.enc"
+    ),
     sessionCacheKey: (process.env.SESSION_CACHE_KEY || process.env.TELEGRAM_BOT_TOKEN || "").trim(),
     qrTimeoutMs: Math.max(30, Number(process.env.QR_TIMEOUT_SECONDS || 180)) * 1000,
     friendsFile,

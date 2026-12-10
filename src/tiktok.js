@@ -2,7 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { chromium } from "playwright";
-import { loadAllCookies, saveCookiesToFile, saveEncryptedCookies } from "./cookies.js";
+import {
+  loadAllCookies,
+  saveCookiesToFile,
+  saveEncryptedCookies,
+  saveEncryptedProfileDir,
+} from "./cookies.js";
 import { maskUsername } from "./history.js";
 import { sendTelegram } from "./notify.js";
 import {
@@ -144,6 +149,22 @@ async function hasCaptcha(page) {
     }
   }
   return false;
+}
+
+async function detectAccountRiskModal(page) {
+  return page
+    .evaluate(() => {
+      const dialogs = document.querySelectorAll('div.TUXModal-overlay, div[class*="TUXModal"], div[role="dialog"]');
+      for (const el of dialogs) {
+        const text = (el.innerText || "").trim();
+        if (!text) continue;
+        if (/gặp rủi ro|account.*risk|đổi mật khẩu|change password|bảo mật tài khoản/i.test(text)) {
+          return text.replace(/\s+/g, " ").slice(0, 180);
+        }
+      }
+      return null;
+    })
+    .catch(() => null);
 }
 
 async function dismissModals(root) {
@@ -680,6 +701,22 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
               results,
             };
           }
+          const riskText = await detectAccountRiskModal(session.page);
+          if (riskText) {
+            const shot = await saveFailureScreenshot(session.page, config.artifactsDir, "account_risk");
+            for (const rest of pending) {
+              if (!config.dryRun) {
+                history.recordFriendResult(rest, "failed", "TikTok account risk warning");
+              }
+              results.push({ username: rest, status: "failed", error: "TikTok account risk warning" });
+            }
+            return {
+              outcome: "account_risk",
+              error: `TikTok security warning (${riskText})`,
+              screenshotPath: shot,
+              results,
+            };
+          }
           if (!firstErrorDetail) firstErrorDetail = detail;
           if (!firstErrorShot) {
             firstErrorShot = await saveFailureScreenshot(session.page, config.artifactsDir, "conv_error");
@@ -720,18 +757,29 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
 
     const hasFailures = results.some((r) => r.status === "failed" || r.status === "not_found");
     let partialShot = null;
+    let refreshedCookies = null;
     if (hasFailures) {
       partialShot = firstErrorShot || (await saveFailureScreenshot(session.page, config.artifactsDir, "partial"));
+    } else if (!config.dryRun) {
+      refreshedCookies = await session.context.cookies("https://www.tiktok.com").catch(() => null);
     }
     return {
       outcome: hasFailures ? "partial" : "ok",
       error: hasFailures ? firstErrorDetail : null,
       screenshotPath: partialShot,
+      refreshedCookies,
       results,
     };
   } finally {
     await session.close();
   }
+
+  if (qrSuccess && config.persistentProfileDir && config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
+    if (saveEncryptedProfileDir(config.persistentProfileDir, config.encryptedProfileFile, config.sessionCacheKey)) {
+      console.log(`[QR-LOGIN] Saved encrypted browser profile to ${config.encryptedProfileFile}`);
+    }
+  }
+  return qrSuccess;
 }
 
 export async function runPickFriends(config) {
@@ -876,6 +924,13 @@ export async function runInteractiveLogin(config) {
   } finally {
     await session.close();
   }
+
+  if (qrSuccess && config.persistentProfileDir && config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
+    if (saveEncryptedProfileDir(config.persistentProfileDir, config.encryptedProfileFile, config.sessionCacheKey)) {
+      console.log(`[QR-LOGIN] Saved encrypted browser profile to ${config.encryptedProfileFile}`);
+    }
+  }
+  return qrSuccess;
 }
 
 async function waitForQrRender(page) {
@@ -908,8 +963,13 @@ export async function runQrLogin(config) {
     throw new Error("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required for --login-qr");
   }
 
+  if (config.persistentProfileDir) {
+    fs.rmSync(config.persistentProfileDir, { recursive: true, force: true });
+  }
+
   const qrUrl = `https://www.tiktok.com/login/qrcode?lang=${encodeURIComponent(config.language || "vi")}`;
   const session = await openBrowserSession(config, { injectCookies: false });
+  let qrSuccess = false;
   try {
     console.log("[QR-LOGIN] Opening TikTok QR login page...");
     await session.page.goto(qrUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -953,6 +1013,7 @@ export async function runQrLogin(config) {
             saveEncryptedCookies(allCookies, config.encryptedCookiesFile, config.sessionCacheKey);
           }
           console.log(`[QR-LOGIN] Saved ${allCookies.length} cookies to ${config.cookiesFile}`);
+          qrSuccess = true;
           await sendTelegram(
             telegramBotToken,
             telegramChatId,
@@ -993,4 +1054,11 @@ export async function runQrLogin(config) {
   } finally {
     await session.close();
   }
+
+  if (qrSuccess && config.persistentProfileDir && config.sessionCacheKey && process.env.SKIP_ENCRYPTED_CACHE !== "1") {
+    if (saveEncryptedProfileDir(config.persistentProfileDir, config.encryptedProfileFile, config.sessionCacheKey)) {
+      console.log(`[QR-LOGIN] Saved encrypted browser profile to ${config.encryptedProfileFile}`);
+    }
+  }
+  return qrSuccess;
 }

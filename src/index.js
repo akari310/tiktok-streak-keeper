@@ -1,5 +1,11 @@
 import { loadConfig } from "./config.js";
-import { loadAllCookies, loadEncryptedCookies } from "./cookies.js";
+import {
+  loadAllCookies,
+  loadEncryptedCookies,
+  restoreEncryptedProfileDir,
+  saveEncryptedCookies,
+  saveEncryptedProfileDir,
+} from "./cookies.js";
 import { StreakHistory, maskUsername } from "./history.js";
 import { sendNotifications } from "./notify.js";
 import { runInteractiveLogin, runPickFriends, runQrLogin, runSendStreaks } from "./tiktok.js";
@@ -78,10 +84,40 @@ async function main() {
 
   let runResult = { outcome: "ok", error: null, results: [] };
   if (toSend.length > 0) {
+    if (config.persistentProfileDir && config.sessionCacheKey) {
+      if (
+        restoreEncryptedProfileDir(
+          config.encryptedProfileFile,
+          config.persistentProfileDir,
+          config.sessionCacheKey
+        )
+      ) {
+        console.log("[AUTH] Restored encrypted browser profile for consistent device trust.");
+      }
+    }
+
     runResult = await runSendStreaks(config, toSend, history, { cookiesOverride: activeCookies });
     if (runResult.outcome === "auth_expired" && cachedCookies.length > 0 && secretCookies.length > 0) {
       console.warn("[AUTH] Cached QR cookies expired; falling back to configured secret cookies...");
       runResult = await runSendStreaks(config, toSend, history, { cookiesOverride: secretCookies });
+    }
+
+    if (
+      !config.dryRun &&
+      runResult.outcome === "ok" &&
+      config.sessionCacheKey &&
+      process.env.SKIP_ENCRYPTED_CACHE !== "1"
+    ) {
+      if (Array.isArray(runResult.refreshedCookies) && runResult.refreshedCookies.length > 0) {
+        saveEncryptedCookies(runResult.refreshedCookies, config.encryptedCookiesFile, config.sessionCacheKey);
+      }
+      if (config.persistentProfileDir) {
+        saveEncryptedProfileDir(
+          config.persistentProfileDir,
+          config.encryptedProfileFile,
+          config.sessionCacheKey
+        );
+      }
     }
   } else {
     console.log("[DONE] All targets already received today's streak.");
@@ -122,7 +158,11 @@ async function main() {
     `[SUMMARY] outcome=${runResult.outcome} sent=${counts.sent} skipped=${counts.skipped} failed=${counts.failed} notFound=${counts.notFound} (${(durationMs / 1000).toFixed(1)}s)`
   );
 
-  if (runResult.outcome === "auth_expired" || runResult.outcome === "captcha_blocked") {
+  if (
+    runResult.outcome === "auth_expired" ||
+    runResult.outcome === "captcha_blocked" ||
+    runResult.outcome === "account_risk"
+  ) {
     process.exitCode = 2;
   } else if (counts.failed > 0 || counts.notFound > 0) {
     process.exitCode = 1;

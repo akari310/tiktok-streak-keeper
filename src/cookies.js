@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -137,13 +138,11 @@ function deriveAesKey(secret) {
   return crypto.createHash("sha256").update(String(secret)).digest();
 }
 
-/** Encrypts normalized cookies with AES-256-GCM for GitHub Actions cache storage. */
-export function encryptCookieBlob(cookies, secret) {
-  if (!secret) throw new Error("Missing encryption secret for cookie cache");
+export function encryptBuffer(buf, secret) {
+  if (!secret) throw new Error("Missing encryption secret for cache");
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", deriveAesKey(secret), iv);
-  const plaintext = Buffer.from(JSON.stringify(cookies), "utf8");
-  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const encrypted = Buffer.concat([cipher.update(buf), cipher.final()]);
   const tag = cipher.getAuthTag();
   return JSON.stringify({
     v: 1,
@@ -153,11 +152,11 @@ export function encryptCookieBlob(cookies, secret) {
   });
 }
 
-export function decryptCookieBlob(payload, secret) {
-  if (!payload || !secret) return [];
+export function decryptBuffer(payload, secret) {
+  if (!payload || !secret) return null;
   const parsed = typeof payload === "string" ? JSON.parse(payload) : payload;
   if (!parsed || parsed.v !== 1 || !parsed.iv || !parsed.tag || !parsed.data) {
-    throw new Error("Unsupported encrypted cookie format");
+    throw new Error("Unsupported encrypted cache format");
   }
   const decipher = crypto.createDecipheriv(
     "aes-256-gcm",
@@ -165,10 +164,20 @@ export function decryptCookieBlob(payload, secret) {
     Buffer.from(parsed.iv, "base64")
   );
   decipher.setAuthTag(Buffer.from(parsed.tag, "base64"));
-  const decrypted = Buffer.concat([
+  return Buffer.concat([
     decipher.update(Buffer.from(parsed.data, "base64")),
     decipher.final(),
   ]);
+}
+
+/** Encrypts normalized cookies with AES-256-GCM for GitHub Actions cache storage. */
+export function encryptCookieBlob(cookies, secret) {
+  return encryptBuffer(Buffer.from(JSON.stringify(cookies), "utf8"), secret);
+}
+
+export function decryptCookieBlob(payload, secret) {
+  const decrypted = decryptBuffer(payload, secret);
+  if (!decrypted) return [];
   return parseCookieInput(decrypted.toString("utf8"));
 }
 
@@ -184,5 +193,53 @@ export function loadEncryptedCookies(filePath, secret) {
   } catch (err) {
     console.warn(`[WARN] Could not decrypt cached cookies (${err.message}); ignoring cache.`);
     return [];
+  }
+}
+
+export function saveEncryptedProfileDir(profileDir, encFilePath, secret) {
+  if (!profileDir || !encFilePath || !secret || !fs.existsSync(profileDir)) return false;
+  fs.mkdirSync(path.dirname(encFilePath), { recursive: true });
+  const tarBuf = execFileSync(
+    "tar",
+    [
+      "-czf",
+      "-",
+      "--exclude=Cache",
+      "--exclude=Code Cache",
+      "--exclude=GPUCache",
+      "--exclude=DawnCache",
+      "--exclude=ShaderCache",
+      "--exclude=GrShaderCache",
+      "--exclude=SingletonLock",
+      "--exclude=SingletonSocket",
+      "--exclude=SingletonCookie",
+      "-C",
+      path.dirname(profileDir),
+      path.basename(profileDir),
+    ],
+    { maxBuffer: 64 * 1024 * 1024 }
+  );
+  fs.writeFileSync(encFilePath, encryptBuffer(tarBuf, secret), "utf8");
+  return true;
+}
+
+export function restoreEncryptedProfileDir(encFilePath, profileDir, secret) {
+  if (!encFilePath || !profileDir || !secret || !fs.existsSync(encFilePath)) return false;
+  try {
+    const tarBuf = decryptBuffer(fs.readFileSync(encFilePath, "utf8"), secret);
+    if (!tarBuf) return false;
+    fs.rmSync(profileDir, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(profileDir), { recursive: true });
+    execFileSync("tar", ["-xzf", "-", "-C", path.dirname(profileDir)], {
+      input: tarBuf,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    for (const lockName of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      fs.rmSync(path.join(profileDir, lockName), { force: true });
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[WARN] Could not restore encrypted profile (${err.message}); starting clean profile.`);
+    return false;
   }
 }
