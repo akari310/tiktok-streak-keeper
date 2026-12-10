@@ -1023,7 +1023,7 @@ async function waitForVerifyOptions(page, timeoutMs = 6000) {
     const ready = await page
       .evaluate(() => {
         const txt = (document.body?.innerText || "").toLowerCase();
-        return /email|điện thoại|phone|sms/.test(txt);
+        return /điện thoại|\+84|phone|sms/.test(txt);
       })
       .catch(() => false);
     if (ready) {
@@ -1042,28 +1042,6 @@ async function hasOtpRateLimitError(page) {
       return /đã đạt số lần thử tối đa|maximum number of attempts|too many attempts|vui lòng thử lại sau|try again later/.test(txt);
     })
     .catch(() => false);
-}
-
-async function clickVerifyBackButton(page) {
-  const pos = await page
-    .evaluate(() => {
-      const modal = document.querySelector('div[role="dialog"], div[class*="TUXModal"], div[class*="Modal"]');
-      const root = modal || document.body;
-      const mRect = root.getBoundingClientRect();
-      for (const el of root.querySelectorAll("button, div[role='button'], svg")) {
-        const r = el.getBoundingClientRect();
-        if (r.width < 12 || r.width > 48 || r.height < 12 || r.height > 48) continue;
-        if (r.left < mRect.left + mRect.width * 0.45 && r.top < mRect.top + mRect.height * 0.25) {
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        }
-      }
-      return null;
-    })
-    .catch(() => null);
-  if (!pos) return false;
-  await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(1200);
-  return true;
 }
 
 async function clickVerifyRow(page, rx) {
@@ -1120,22 +1098,11 @@ async function clickVerifyRow(page, rx) {
 
 async function clickVerifyChannelOption(page) {
   await waitForVerifyOptions(page);
-
-  const emailLabel = await clickVerifyRow(page, /email|@gmail|n\*\*\*/i);
-  if (emailLabel) {
-    if (!(await hasOtpRateLimitError(page))) {
-      return { label: emailLabel, rateLimited: false };
-    }
-    console.warn("[QR-LOGIN] Email OTP hit rate limit; clicking back -> Phone OTP fallback...");
-    await clickVerifyBackButton(page);
-    await waitForVerifyOptions(page, 3000);
-  }
-
   const phoneLabel = await clickVerifyRow(page, /điện thoại|\+84|phone|sms/i);
   if (phoneLabel) {
     return { label: phoneLabel, rateLimited: await hasOtpRateLimitError(page) };
   }
-  return { label: emailLabel || null, rateLimited: await hasOtpRateLimitError(page) };
+  return { label: null, rateLimited: await hasOtpRateLimitError(page) };
 }
 
 async function fillOtpAndSubmit(page, code) {
@@ -1211,7 +1178,7 @@ async function waitAndSubmitOtpChallenge(session, config) {
   await sendTelegram(
     telegramBotToken,
     telegramChatId,
-    `✉️ TikTok yêu cầu xác minh danh tính${channelNote}! Nhập mã OTP 6 số trực tiếp vào chat này (chờ tối đa ${Math.round(config.otpTimeoutMs / 1000)}s, vd: 123456).`,
+    `📱 TikTok yêu cầu xác minh SĐT${channelNote}! Nhập mã OTP 6 số gửi về SMS trực tiếp vào chat này (chờ tối đa ${Math.round(config.otpTimeoutMs / 1000)}s, vd: 123456).`,
     otpShot
   );
 
