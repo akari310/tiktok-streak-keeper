@@ -1023,7 +1023,7 @@ async function waitForVerifyOptions(page, timeoutMs = 6000) {
     const ready = await page
       .evaluate(() => {
         const txt = (document.body?.innerText || "").toLowerCase();
-        return /điện thoại|\+84|phone|sms/.test(txt);
+        return /mật khẩu|password|điện thoại|\+84|phone|sms/.test(txt);
       })
       .catch(() => false);
     if (ready) {
@@ -1213,6 +1213,76 @@ async function waitAndSubmitOtpChallenge(session, config) {
   return "timeout";
 }
 
+async function submitPasswordChallenge(session, config) {
+  const { telegramBotToken, telegramChatId } = config.notify;
+  const password = config.credentials?.tiktokPassword;
+  if (!password) return "no_password";
+
+  await waitForVerifyOptions(session.page);
+  const label = await clickVerifyRow(session.page, /mật khẩu|password/i);
+  if (!label) return "no_password_option";
+
+  let pwdInput = null;
+  const inputSel = 'input[type="password"], input[placeholder*="mật khẩu" i], input[placeholder*="password" i]';
+  const inputDeadline = Date.now() + 5000;
+  while (Date.now() < inputDeadline) {
+    const loc = session.page.locator(inputSel).first();
+    if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
+      pwdInput = loc;
+      break;
+    }
+    await session.page.waitForTimeout(300);
+  }
+  if (!pwdInput) return "no_password_option";
+
+  console.log("[QR-LOGIN] Filling TIKTOK_PASSWORD for 2FA verification...");
+  await pwdInput.click({ timeout: 2500 });
+  await pwdInput.fill("").catch(() => {});
+  await pwdInput.pressSequentially(password, { delay: 45 });
+  await session.page.waitForTimeout(600);
+
+  const submitBtn = session.page
+    .locator(
+      'button:has-text("Tiếp theo"), button:has-text("Tiếp"), button:has-text("Xác nhận"), button:has-text("Đăng nhập"), button:has-text("Next"), button:has-text("Continue"), button:has-text("Confirm"), button:has-text("Log in"), button[type="submit"]'
+    )
+    .first();
+  if ((await submitBtn.count().catch(() => 0)) > 0 && (await submitBtn.isVisible().catch(() => false))) {
+    const disabled = await submitBtn.isDisabled().catch(() => false);
+    if (!disabled) {
+      await submitBtn.click({ timeout: 2500 }).catch(() => {});
+    }
+  } else {
+    await session.page.keyboard.press("Enter").catch(() => {});
+  }
+
+  for (let i = 0; i < 20; i++) {
+    await session.page.waitForTimeout(750);
+    const { hasSession } = await readSessionCookies(session.context);
+    if (hasSession) return "ok";
+    if (await hasCaptcha(session.page)) {
+      const capShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-pwd-captcha");
+      await sendTelegram(
+        telegramBotToken,
+        telegramChatId,
+        "🚨 Nhập mật khẩu xong bị TikTok hiện CAPTCHA (xem ảnh):",
+        capShot,
+        { replyMarkup: QR_REFRESH_REPLY_MARKUP }
+      );
+      return "password_failed";
+    }
+  }
+
+  const failShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-password-failed");
+  await sendTelegram(
+    telegramBotToken,
+    telegramChatId,
+    "⚠️ Đã nhập mật khẩu từ Secret TIKTOK_PASSWORD nhưng chưa qua được (xem ảnh — kiểm tra lại mật khẩu hoặc thử lại):",
+    failShot,
+    { replyMarkup: QR_REFRESH_REPLY_MARKUP }
+  );
+  return "password_failed";
+}
+
 const QR_REFRESH_REPLY_MARKUP = {
   inline_keyboard: [[{ text: "🔄 Gửi lại QR", callback_data: "refresh_qr" }]],
 };
@@ -1287,7 +1357,14 @@ export async function runQrLogin(config) {
       } else {
         if (await detectVerifyIdentityPrompt(session.page)) {
           console.log('[QR-LOGIN] Detected 2FA verification screen ("Xác minh đó là bạn").');
-          challengeStatus = await waitAndSubmitOtpChallenge(session, config);
+          if (config.credentials?.tiktokPassword) {
+            challengeStatus = await submitPasswordChallenge(session, config);
+            if (challengeStatus === "no_password_option") {
+              challengeStatus = await waitAndSubmitOtpChallenge(session, config);
+            }
+          } else {
+            challengeStatus = await waitAndSubmitOtpChallenge(session, config);
+          }
           if (challengeStatus === "ok") {
             qrSuccess = await completeQrLogin(session, config);
           }
@@ -1351,7 +1428,8 @@ export async function runQrLogin(config) {
     }
 
     if (!qrSuccess) {
-      if (challengeStatus !== "rate_limited" && challengeStatus !== "no_channel") {
+      const handledChallengeErrors = new Set(["rate_limited", "no_channel", "password_failed"]);
+      if (!handledChallengeErrors.has(challengeStatus)) {
         const timeoutShot = await saveFailureScreenshot(session.page, config.artifactsDir, "qr-timeout");
         await sendTelegram(
           telegramBotToken,
@@ -1365,8 +1443,10 @@ export async function runQrLogin(config) {
         challengeStatus === "rate_limited"
           ? "OTP rate-limited by TikTok"
           : challengeStatus === "no_channel"
-            ? "Could not select Email/Phone verification option"
-            : "QR login timed out"
+            ? "Could not select verification option"
+            : challengeStatus === "password_failed"
+              ? "Password verification did not complete"
+              : "QR login timed out"
       );
     }
   } finally {

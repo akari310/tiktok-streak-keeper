@@ -172,6 +172,7 @@ export function loadConfig(rootDir = process.cwd(), argv = process.argv.slice(2)
       cookiesJson: (process.env.TIKTOK_COOKIES_JSON || "").trim(),
       sessionId: (process.env.TIKTOK_SESSION_ID || "").trim(),
       cookieRaw: (process.env.TIKTOK_COOKIE_RAW || "").trim(),
+      tiktokPassword: (process.env.TIKTOK_PASSWORD || "").trim(),
     },
   };
 }

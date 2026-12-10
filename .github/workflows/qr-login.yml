@@ -48,6 +48,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TIKTOK_PASSWORD: ${{ secrets.TIKTOK_PASSWORD }}
           SESSION_CACHE_KEY: ${{ secrets.SESSION_CACHE_KEY }}
           PERSISTENT_PROFILE_DIR: .session-cache/browser-profile
           LANGUAGE: ${{ vars.LANGUAGE || 'vi' }}

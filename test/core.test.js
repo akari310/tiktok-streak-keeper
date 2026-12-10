@@ -150,15 +150,19 @@ test("notification gating and summary formatting", () => {
 test("loadConfig reads .env and friends.txt from workspace root", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "streak-cfg-"));
   fs.writeFileSync(path.join(tmpDir, "friends.txt"), "alice\n@bob\n", "utf8");
-  fs.writeFileSync(path.join(tmpDir, ".env"), 'MESSAGE="🔥|✨"\nDELAY_MIN=3\n', "utf8");
+  fs.writeFileSync(path.join(tmpDir, ".env"), 'MESSAGE="🔥|✨"\nDELAY_MIN=3\nTIKTOK_PASSWORD="secret-pass"\n', "utf8");
 
   const prevMsg = process.env.MESSAGE;
+  const prevPwd = process.env.TIKTOK_PASSWORD;
   delete process.env.MESSAGE;
+  delete process.env.TIKTOK_PASSWORD;
   const cfg = loadConfig(tmpDir, ["--dry-run"]);
   assert.deepEqual(cfg.targets, ["alice", "bob"]);
   assert.equal(cfg.dryRun, true);
   assert.deepEqual(cfg.messagePool, ["🔥", "✨"]);
+  assert.equal(cfg.credentials.tiktokPassword, "secret-pass");
   if (prevMsg !== undefined) process.env.MESSAGE = prevMsg;
+  if (prevPwd !== undefined) process.env.TIKTOK_PASSWORD = prevPwd;
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
