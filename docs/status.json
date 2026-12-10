@@ -1,103 +1,113 @@
 {
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
-    "date": "2026-12-10",
-    "at": "2026-12-10T16:54:31.862Z",
+    "date": "2026-12-11",
+    "at": "2026-12-10T17:04:59.078Z",
     "mode": "github-actions",
-    "outcome": "partial",
-    "durationMs": 309080,
+    "outcome": "ok",
+    "durationMs": 100485,
     "counts": {
       "total": 8,
-      "sent": 0,
-      "skipped": 2,
-      "failed": 6,
+      "sent": 8,
+      "skipped": 0,
+      "failed": 0,
       "notFound": 0
     },
-    "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-ciqlv\" class=\"notranslate public-DraftEditor-content\">…</div>"
+    "error": null
   },
   "friends": {
     "id_dab16d2ad771": {
       "display": "aj***.h",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T11:26:26.235Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-10T11:26:26.235Z",
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:03:40.437Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:03:40.437Z",
       "lastStatus": "sent",
-      "totalSentCount": 11,
+      "totalSentCount": 12,
       "error": null
     },
     "id_7a2eae798771": {
       "display": "kh***ca",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T16:54:31.751Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-09T20:01:50.001Z",
-      "lastStatus": "failed",
-      "totalSentCount": 4,
-      "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-ed9j2\" class=\"notranslate public-DraftEditor-content\">…</div>"
-    },
-    "id_0e198f7845f5": {
-      "display": "ho***zz",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T16:54:31.751Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-09T20:02:05.669Z",
-      "lastStatus": "failed",
-      "totalSentCount": 4,
-      "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-2b6s\" class=\"notranslate public-DraftEditor-content\">…</div>"
-    },
-    "id_13805337709f": {
-      "display": "ng***08",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T16:54:31.751Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-09T20:02:34.026Z",
-      "lastStatus": "failed",
-      "totalSentCount": 4,
-      "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-b9gio\" class=\"notranslate public-DraftEditor-content\">…</div>"
-    },
-    "id_eeb936d16ea0": {
-      "display": "_.***__",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T11:26:14.086Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-10T11:26:14.086Z",
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:04:22.831Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:04:22.831Z",
       "lastStatus": "sent",
       "totalSentCount": 5,
       "error": null
     },
+    "id_0e198f7845f5": {
+      "display": "ho***zz",
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:04:34.710Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:04:34.710Z",
+      "lastStatus": "sent",
+      "totalSentCount": 5,
+      "error": null
+    },
+    "id_13805337709f": {
+      "display": "ng***08",
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:03:50.944Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:03:50.944Z",
+      "lastStatus": "sent",
+      "totalSentCount": 5,
+      "error": null
+    },
+    "id_eeb936d16ea0": {
+      "display": "_.***__",
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:04:47.182Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:04:47.182Z",
+      "lastStatus": "sent",
+      "totalSentCount": 6,
+      "error": null
+    },
     "id_087b00e07f83": {
       "display": "_h***09",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T16:54:31.752Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-09T20:02:19.134Z",
-      "lastStatus": "failed",
-      "totalSentCount": 4,
-      "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-el6u5\" class=\"notranslate public-DraftEditor-content\">…</div>"
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:03:28.888Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:03:28.888Z",
+      "lastStatus": "sent",
+      "totalSentCount": 5,
+      "error": null
     },
     "id_b51988cf323d": {
       "display": "he***in",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T16:54:31.752Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-09T20:01:07.876Z",
-      "lastStatus": "failed",
-      "totalSentCount": 4,
-      "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-2ev9q\" class=\"notranslate public-DraftEditor-content\">…</div>"
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:04:58.968Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:04:58.968Z",
+      "lastStatus": "sent",
+      "totalSentCount": 5,
+      "error": null
     },
     "id_acfe8450840b": {
       "display": "h**l",
-      "lastAttemptDate": "2026-12-10",
-      "lastAttemptAt": "2026-12-10T16:54:31.752Z",
-      "lastSentDate": "2026-12-10",
-      "lastSentAt": "2026-12-09T20:02:46.704Z",
-      "lastStatus": "failed",
-      "totalSentCount": 4,
-      "error": "Chat input covered by div.css-11qrrdx-7937d88b--ModalContent.e1gebsw69: locator.click: Timeout 3000ms exceeded. | Call log: | - waiting for locator('div.public-DraftEditor-content[contenteditable=\"true\"]').first() | - locator resolved to <div tabindex=\"0\" role=\"textbox\" spellcheck=\"false\" contenteditable=\"true\" aria-label=\"Gửi tin nhắn...\" aria-describedby=\"placeholder-cei7k\" class=\"notranslate public-DraftEditor-content\">…</div>"
+      "lastAttemptDate": "2026-12-11",
+      "lastAttemptAt": "2026-12-10T17:04:06.519Z",
+      "lastSentDate": "2026-12-11",
+      "lastSentAt": "2026-12-10T17:04:06.519Z",
+      "lastStatus": "sent",
+      "totalSentCount": 5,
+      "error": null
     }
   },
   "dailySummary": [
+    {
+      "date": "2026-12-11",
+      "outcome": "ok",
+      "sent": 8,
+      "skipped": 0,
+      "failed": 0,
+      "notFound": 0,
+      "total": 8,
+      "updatedAt": "2026-12-10T17:04:59.078Z"
+    },
     {
       "date": "2026-12-10",
       "outcome": "partial",
