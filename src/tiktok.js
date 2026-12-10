@@ -168,24 +168,66 @@ async function detectAccountRiskModal(page) {
     .catch(() => null);
 }
 
+const SLEEP_DISMISS_LABELS = [
+  "Quay lại ngay bây giờ",
+  "Return now",
+  "Come back now",
+  "Go back now",
+  "Nhắc lại sau",
+  "Remind me later",
+];
+
+const SAFE_MODAL_DISMISS_SELECTOR = [
+  'button:has-text("Not now")',
+  'button:has-text("Để sau")',
+  'button:has-text("Close")',
+  'button[aria-label="Close"]',
+].join(", ");
+
 async function dismissModals(root) {
   try {
-    const modal = root.locator('div[class*="_TUXModal-wrapper"], div[role="dialog"]');
-    if ((await modal.count()) > 0 && (await modal.first().isVisible().catch(() => false))) {
-      const dismissBtn = modal
-        .first()
-        .locator('button:has-text("Not now"), button:has-text("Để sau"), button:has-text("Close"), button[aria-label="Close"]')
-        .first();
-      if ((await dismissBtn.count()) > 0) {
-        await dismissBtn.click().catch(() => {});
-        await root.waitForTimeout(400);
-      } else {
-        await root.page().keyboard.press("Escape").catch(() => {});
+    const page = typeof root.page === "function" ? root.page() : root;
+    const scopes = page && page !== root ? [root, page] : [root];
+
+    // TikTok "Giờ ngủ" / Sleep hours modal (safe to dismiss directly)
+    const sleepSelector = SLEEP_DISMISS_LABELS.flatMap((label) => [
+      `button:has-text("${label}")`,
+      `[role="button"]:has-text("${label}")`,
+    ]).join(", ");
+
+    for (const scope of scopes) {
+      const sleepBtn = scope.locator(sleepSelector).first();
+      if ((await sleepBtn.count().catch(() => 0)) > 0 && (await sleepBtn.isVisible().catch(() => false))) {
+        await sleepBtn.click({ timeout: 2000 }).catch(() => {});
+        await sleepBtn.waitFor({ state: "hidden", timeout: 1500 }).catch(() => {});
+        await page.waitForTimeout(300);
+        console.log("[INFO] Dismissed TikTok sleep/reminder overlay.");
+        return true;
+      }
+    }
+
+    for (const scope of scopes) {
+      const modal = scope.locator('div[class*="_TUXModal-wrapper"], div[class*="ModalContent"], div[role="dialog"]');
+      if ((await modal.count().catch(() => 0)) > 0 && (await modal.first().isVisible().catch(() => false))) {
+        const modalText = (await modal.first().innerText().catch(() => "")) || "";
+        // Never auto-dismiss security/account-risk warnings — handled by detectAccountRiskModal
+        if (/gặp rủi ro|account.*risk|đổi mật khẩu|change password|bảo mật tài khoản/i.test(modalText)) {
+          return false;
+        }
+        const dismissBtn = modal.first().locator(SAFE_MODAL_DISMISS_SELECTOR).first();
+        if ((await dismissBtn.count().catch(() => 0)) > 0) {
+          await dismissBtn.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(400);
+          return true;
+        } else {
+          await page.keyboard.press("Escape").catch(() => {});
+        }
       }
     }
   } catch {
     // Ignore non-blocking modal dismissal errors
   }
+  return false;
 }
 
 async function getInboxRoot(page) {
