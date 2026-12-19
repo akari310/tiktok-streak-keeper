@@ -1,11 +1,11 @@
 {
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
-    "date": "2026-12-19",
-    "at": "2026-12-18T20:02:45.843Z",
+    "date": "2026-12-20",
+    "at": "2026-12-19T20:02:48.126Z",
     "mode": "github-actions",
     "outcome": "ok",
-    "durationMs": 102097,
+    "durationMs": 105366,
     "counts": {
       "total": 8,
       "sent": 8,
@@ -18,86 +18,96 @@
   "friends": {
     "id_dab16d2ad771": {
       "display": "aj***.h",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:02:18.160Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:02:18.160Z",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:01:25.653Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:01:25.653Z",
       "lastStatus": "sent",
-      "totalSentCount": 20,
+      "totalSentCount": 21,
       "error": null
     },
     "id_7a2eae798771": {
       "display": "kh***ca",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:02:45.688Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:02:45.688Z",
-      "lastStatus": "sent",
-      "totalSentCount": 13,
-      "error": null
-    },
-    "id_0e198f7845f5": {
-      "display": "ho***zz",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:02:34.662Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:02:34.662Z",
-      "lastStatus": "sent",
-      "totalSentCount": 13,
-      "error": null
-    },
-    "id_13805337709f": {
-      "display": "ng***08",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:01:51.639Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:01:51.639Z",
-      "lastStatus": "sent",
-      "totalSentCount": 13,
-      "error": null
-    },
-    "id_eeb936d16ea0": {
-      "display": "_.***__",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:02:07.510Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:02:07.510Z",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:02:06.342Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:02:06.342Z",
       "lastStatus": "sent",
       "totalSentCount": 14,
       "error": null
     },
+    "id_0e198f7845f5": {
+      "display": "ho***zz",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:02:18.804Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:02:18.804Z",
+      "lastStatus": "sent",
+      "totalSentCount": 14,
+      "error": null
+    },
+    "id_13805337709f": {
+      "display": "ng***08",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:01:54.038Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:01:54.038Z",
+      "lastStatus": "sent",
+      "totalSentCount": 14,
+      "error": null
+    },
+    "id_eeb936d16ea0": {
+      "display": "_.***__",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:02:35.184Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:02:35.184Z",
+      "lastStatus": "sent",
+      "totalSentCount": 15,
+      "error": null
+    },
     "id_087b00e07f83": {
       "display": "_h***09",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:01:12.495Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:01:12.495Z",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:02:47.966Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:02:47.966Z",
       "lastStatus": "sent",
-      "totalSentCount": 13,
+      "totalSentCount": 14,
       "error": null
     },
     "id_b51988cf323d": {
       "display": "he***in",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:01:25.060Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:01:25.060Z",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:01:11.842Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:01:11.842Z",
       "lastStatus": "sent",
-      "totalSentCount": 13,
+      "totalSentCount": 14,
       "error": null
     },
     "id_acfe8450840b": {
       "display": "h**l",
-      "lastAttemptDate": "2026-12-19",
-      "lastAttemptAt": "2026-12-18T20:01:40.083Z",
-      "lastSentDate": "2026-12-19",
-      "lastSentAt": "2026-12-18T20:01:40.083Z",
+      "lastAttemptDate": "2026-12-20",
+      "lastAttemptAt": "2026-12-19T20:01:41.663Z",
+      "lastSentDate": "2026-12-20",
+      "lastSentAt": "2026-12-19T20:01:41.663Z",
       "lastStatus": "sent",
-      "totalSentCount": 13,
+      "totalSentCount": 14,
       "error": null
     }
   },
   "dailySummary": [
+    {
+      "date": "2026-12-20",
+      "outcome": "ok",
+      "sent": 8,
+      "skipped": 0,
+      "failed": 0,
+      "notFound": 0,
+      "total": 8,
+      "updatedAt": "2026-12-19T20:02:48.126Z"
+    },
     {
       "date": "2026-12-19",
       "outcome": "ok",
@@ -227,16 +237,6 @@
       "notFound": 0,
       "total": 8,
       "updatedAt": "2026-12-07T05:03:38.136Z"
-    },
-    {
-      "date": "2026-12-06",
-      "outcome": "ok",
-      "sent": 8,
-      "skipped": 0,
-      "failed": 0,
-      "notFound": 0,
-      "total": 8,
-      "updatedAt": "2026-12-06T07:36:43.677Z"
     }
   ]
 }
