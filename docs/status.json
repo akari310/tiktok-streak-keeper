@@ -2,13 +2,13 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
     "date": "2026-12-25",
-    "at": "2026-12-24T20:06:57.903Z",
+    "at": "2026-12-24T23:20:05.347Z",
     "mode": "github-actions",
     "outcome": "partial",
-    "durationMs": 343956,
+    "durationMs": 377500,
     "counts": {
-      "total": 8,
-      "sent": 7,
+      "total": 1,
+      "sent": 0,
       "skipped": 0,
       "failed": 0,
       "notFound": 1
@@ -89,7 +89,7 @@
     "id_acfe8450840b": {
       "display": "h**l",
       "lastAttemptDate": "2026-12-25",
-      "lastAttemptAt": "2026-12-24T20:06:57.857Z",
+      "lastAttemptAt": "2026-12-24T23:20:04.856Z",
       "lastSentDate": "2026-12-24",
       "lastSentAt": "2026-12-23T20:01:26.620Z",
       "lastStatus": "not_found",
@@ -101,12 +101,12 @@
     {
       "date": "2026-12-25",
       "outcome": "partial",
-      "sent": 7,
+      "sent": 0,
       "skipped": 0,
       "failed": 0,
       "notFound": 1,
-      "total": 8,
-      "updatedAt": "2026-12-24T20:06:57.903Z"
+      "total": 1,
+      "updatedAt": "2026-12-24T23:20:05.347Z"
     },
     {
       "date": "2026-12-24",
