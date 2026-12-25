@@ -329,12 +329,28 @@ async function extractActiveChatIdentity(root) {
       return null;
     };
 
+    const cleanHeaderTitle = (raw) => {
+      const lines = String(raw || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const line of lines) {
+        if (line.startsWith("@")) continue;
+        if (/^\d+\s*(thành viên|members?)$/i.test(line)) continue;
+        if (/^(hoạt động|active|đang hoạt động)/i.test(line)) continue;
+        return line;
+      }
+      return null;
+    };
+
     const chatHeaders = document.querySelectorAll(
-      '[class*="DivChatHeader"], [data-e2e="chat-header"], div[class*="ChatRoomHeader"]'
+      '[class*="DivChatHeader"], [data-e2e="chat-header"], div[class*="ChatRoomHeader"], div[class*="ConversationHeader"]'
     );
     for (const chatHeader of chatHeaders) {
       const uidEl = chatHeader.querySelector('[class*="PUniqueId"]');
-      const nickEl = chatHeader.querySelector('[class*="PNickname"]');
+      const nickEl = chatHeader.querySelector(
+        '[class*="PNickname"], [class*="GroupName"], [class*="HeaderTitle"], h1, h2, h3'
+      );
       let username = uidEl ? extractFromText(uidEl.textContent) : null;
       if (!username) {
         for (const link of chatHeader.querySelectorAll('a[href*="/@"]')) {
@@ -343,7 +359,10 @@ async function extractActiveChatIdentity(root) {
         }
       }
       if (!username) username = extractFromText(chatHeader.textContent);
-      const nickname = nickEl ? (nickEl.textContent || "").trim() : null;
+      const nickname =
+        (nickEl ? (nickEl.textContent || "").trim() : "") ||
+        cleanHeaderTitle(chatHeader.innerText) ||
+        null;
       if (username || nickname) {
         return { username, nickname };
       }
@@ -353,6 +372,14 @@ async function extractActiveChatIdentity(root) {
       if (isInsideSidebarOrNav(link) || !isRightHeaderVisible(link)) continue;
       const h = readLinkHandle(link);
       if (h) return { username: h, nickname: null };
+    }
+
+    // Fallback for group chats without @handle links when header class names change
+    for (const el of document.querySelectorAll('header, [class*="Header"]')) {
+      if (isInsideSidebarOrNav(el) || !isRightHeaderVisible(el)) continue;
+      const titleEl = el.querySelector('[class*="Nickname"], [class*="Title"], h1, h2, h3, span, p');
+      const title = cleanHeaderTitle(titleEl?.textContent || el.innerText);
+      if (title) return { username: null, nickname: title };
     }
     return { username: null, nickname: null };
   });
@@ -518,9 +545,18 @@ async function typeAndSendMessage(page, root, inputLoc, text, typingDelayMs) {
 }
 
 async function clickConversationSafely(page, root, item) {
-  // Rows can be lazily rendered / outside the sidebar viewport: center them via DOM first.
+  // Only scroll the item into view when it sits outside the sidebar viewport to limit virtual-list recycling.
   await item
-    .evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }), undefined, { timeout: 1500 })
+    .evaluate(
+      (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > window.innerHeight) {
+          el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+      },
+      undefined,
+      { timeout: 1500 }
+    )
     .catch(() => {});
   try {
     await item.click({ timeout: 2000 });
@@ -636,6 +672,7 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
     let prevKey = null;
     let scrolls = 0;
     let idlePasses = 0;
+    let resyncCount = 0;
     let firstErrorShot = null;
     let firstErrorDetail = null;
 
@@ -651,6 +688,7 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
 
       let acted = false;
       let clickedAny = false;
+      let virtualShifted = false;
 
       for (let idx = 0; idx < nicks.length && pending.size > 0; idx++) {
         const nick = nicks[idx];
@@ -662,12 +700,24 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
         const attemptKey = isDup ? `${nick}@${idx}` : nick;
         const tries = attempts.get(attemptKey) || 0;
         if (tries >= 2) continue;
-        attempts.set(attemptKey, tries + 1);
 
+        // Re-check live DOM before clicking: virtualized lists can recycle earlier indices mid-pass.
+        const liveNicks = await readConversationNicks(convLoc);
+        let clickIdx = idx;
+        if (idx >= liveNicks.length || liveNicks[idx] !== nick) {
+          const relocated = !isDup ? liveNicks.indexOf(nick) : -1;
+          if (relocated === -1) {
+            virtualShifted = true;
+            break;
+          }
+          clickIdx = relocated;
+        }
+
+        attempts.set(attemptKey, tries + 1);
         clickedAny = true;
         let currentMatchedTarget = null;
         try {
-          await clickConversationSafely(session.page, root, convLoc.nth(idx));
+          await clickConversationSafely(session.page, root, convLoc.nth(clickIdx));
 
           const identity = await waitForChatIdentity(root, nick, prevKey, isDup);
           const key = identity.username || identity.nickname;
@@ -770,12 +820,19 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
       if (pending.size === 0) break;
       if (acted) {
         idlePasses = 0;
+        resyncCount = 0;
+        continue;
+      }
+
+      if (virtualShifted && resyncCount < 2) {
+        resyncCount += 1;
         continue;
       }
 
       idlePasses = clickedAny ? 0 : idlePasses + 1;
       if (idlePasses >= 2 || scrolls >= config.maxScrolls) break;
 
+      resyncCount = 0;
       scrolls += 1;
       await scrollSidebar(root);
       await session.page.waitForTimeout(1200);
