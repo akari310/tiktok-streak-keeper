@@ -309,13 +309,15 @@ async function extractActiveChatIdentity(root) {
     const isInsideSidebarOrNav = (el) =>
       Boolean(
         el.closest(
-          'nav, [class*="ChatList"], [class*="chat-list"], [data-e2e="chat-list"], [data-e2e="conversation-list"], [data-e2e="nav-profile"], [class*="SideNav"]'
+          'nav, [class*="ChatList"], [class*="chat-list"], [data-e2e="chat-list"], [data-e2e="conversation-list"], [data-e2e*="dm-new-conversation"], [data-e2e="nav-profile"], [class*="SideNav"]'
         )
       );
 
+    const maxHeaderY = Math.min(115, window.innerHeight * 0.18);
+
     const isRightHeaderVisible = (el) => {
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && r.left >= window.innerWidth * 0.25 && r.top <= window.innerHeight * 0.35;
+      return r.width > 0 && r.height > 0 && r.left >= window.innerWidth * 0.3 && r.top >= 0 && r.bottom <= maxHeaderY;
     };
 
     const readLinkHandle = (link) => {
@@ -337,14 +339,35 @@ async function extractActiveChatIdentity(root) {
       for (const line of lines) {
         if (line.startsWith("@")) continue;
         if (/^\d+\s*(thành viên|members?)$/i.test(line)) continue;
-        if (/^(hoạt động|active|đang hoạt động)/i.test(line)) continue;
+        if (/^(hoạt động|active|đang hoạt động|tin nhắn|messages)$/i.test(line)) continue;
         return line;
       }
       return null;
     };
 
+    const readHeaderNicknameByGeometry = () => {
+      const headerLeaves = [];
+      for (const el of document.querySelectorAll("h1, h2, h3, h4, p, span, strong, a, div")) {
+        const hasNonSvgChild = Array.from(el.children).some((c) => c.tagName.toLowerCase() !== "svg");
+        if (hasNonSvgChild) continue;
+        if (isInsideSidebarOrNav(el)) continue;
+        if (el.closest('[data-e2e*="avatar"], [shape="circle"], input, textarea, [aria-label="dm_more"]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (r.left < window.innerWidth * 0.3 || r.left > window.innerWidth * 0.8 || r.top < 0 || r.bottom > maxHeaderY) {
+          continue;
+        }
+        const title = cleanHeaderTitle(el.textContent);
+        if (!title || title.length > 80) continue;
+        headerLeaves.push({ top: r.top, left: r.left, title });
+      }
+      if (headerLeaves.length === 0) return null;
+      headerLeaves.sort((a, b) => a.top - b.top || a.left - b.left);
+      return headerLeaves[0].title;
+    };
+
     const chatHeaders = document.querySelectorAll(
-      '[class*="DivChatHeader"], [data-e2e="chat-header"], div[class*="ChatRoomHeader"], div[class*="ConversationHeader"]'
+      '[class*="DivChatHeader"], [data-e2e="chat-header"], [data-e2e*="dm-chat-header"], [data-e2e*="room-header"], div[class*="ChatRoomHeader"], div[class*="ConversationHeader"]'
     );
     for (const chatHeader of chatHeaders) {
       const uidEl = chatHeader.querySelector('[class*="PUniqueId"]');
@@ -368,18 +391,34 @@ async function extractActiveChatIdentity(root) {
       }
     }
 
+    // Collect both @handle (strictly inside top header bar, never message bubbles) and header title.
+    let username = null;
     for (const link of document.querySelectorAll('a[href*="/@"]')) {
       if (isInsideSidebarOrNav(link) || !isRightHeaderVisible(link)) continue;
       const h = readLinkHandle(link);
-      if (h) return { username: h, nickname: null };
+      if (h) {
+        username = h;
+        break;
+      }
     }
 
-    // Fallback for group chats without @handle links when header class names change
-    for (const el of document.querySelectorAll('header, [class*="Header"]')) {
+    let nickname = null;
+    for (const el of document.querySelectorAll('header, [class*="Header"], [data-e2e*="header"]')) {
       if (isInsideSidebarOrNav(el) || !isRightHeaderVisible(el)) continue;
       const titleEl = el.querySelector('[class*="Nickname"], [class*="Title"], h1, h2, h3, span, p');
       const title = cleanHeaderTitle(titleEl?.textContent || el.innerText);
-      if (title) return { username: null, nickname: title };
+      if (title) {
+        nickname = title;
+        break;
+      }
+    }
+
+    if (!nickname) {
+      nickname = readHeaderNicknameByGeometry();
+    }
+
+    if (username || nickname) {
+      return { username, nickname };
     }
     return { username: null, nickname: null };
   });
@@ -579,7 +618,7 @@ async function clickConversationSafely(page, root, item) {
 
 async function scrollSidebar(root) {
   await root.evaluate(() => {
-    const nick = document.querySelector('[class*="PInfoNickname"]');
+    const nick = document.querySelector('[data-e2e="dm-new-conversation-nickname"], [class*="PInfoNickname"]');
     let cur = nick?.parentElement;
     while (cur && cur !== document.body) {
       if (cur.scrollHeight > cur.clientHeight + 20) {
@@ -686,11 +725,20 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
         `[INBOX] ${nicks.length} items, ${pending.size} targets remaining (scroll ${scrolls}/${config.maxScrolls})`
       );
 
+      const scanOrder = [];
+      for (let i = 0; i < nicks.length; i++) {
+        if (nicks[i] && pending.has(nicks[i])) scanOrder.push(i);
+      }
+      for (let i = 0; i < nicks.length; i++) {
+        if (!nicks[i] || !pending.has(nicks[i])) scanOrder.push(i);
+      }
+
       let acted = false;
       let clickedAny = false;
       let virtualShifted = false;
 
-      for (let idx = 0; idx < nicks.length && pending.size > 0; idx++) {
+      for (const idx of scanOrder) {
+        if (pending.size === 0) break;
         const nick = nicks[idx];
         if (!nick) continue;
 
@@ -724,7 +772,12 @@ export async function runSendStreaks(config, targetsToSend, history, { cookiesOv
           if (trace) {
             console.log(`[TRACE] #${idx} ${labelOf(nick)} -> ${key ? labelOf(key) : "?"} matched=${identity.matched}`);
           }
-          if (!key) continue;
+          if (!key) {
+            if (pending.has(nick)) {
+              console.warn(`[WARN] Empty header identity after opening #${idx} (${labelOf(nick)})`);
+            }
+            continue;
+          }
           if (!identity.matched && key === prevKey) continue; // stale header, retry later
           prevKey = key;
           if (identity.matched && !isDup) identified.set(nick, key);
