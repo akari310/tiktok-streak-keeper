@@ -1,69 +1,69 @@
 {
   "timezone": "Asia/Ho_Chi_Minh",
   "lastRun": {
-    "date": "2026-12-27",
-    "at": "2026-12-26T20:06:24.890Z",
+    "date": "2026-12-28",
+    "at": "2026-12-27T20:02:33.755Z",
     "mode": "github-actions",
-    "outcome": "partial",
-    "durationMs": 324946,
+    "outcome": "ok",
+    "durationMs": 87091,
     "counts": {
-      "total": 8,
+      "total": 7,
       "sent": 7,
       "skipped": 0,
       "failed": 0,
-      "notFound": 1
+      "notFound": 0
     },
     "error": null
   },
   "friends": {
     "id_dab16d2ad771": {
       "display": "aj***.h",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:01:26.776Z",
-      "lastSentDate": "2026-12-27",
-      "lastSentAt": "2026-12-26T20:01:26.776Z",
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:01:41.802Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:01:41.802Z",
       "lastStatus": "sent",
-      "totalSentCount": 28,
+      "totalSentCount": 29,
       "error": null
     },
     "id_7a2eae798771": {
       "display": "kh***ca",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:01:12.483Z",
-      "lastSentDate": "2026-12-27",
-      "lastSentAt": "2026-12-26T20:01:12.483Z",
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:02:33.610Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:02:33.610Z",
       "lastStatus": "sent",
-      "totalSentCount": 21,
+      "totalSentCount": 22,
       "error": null
     },
     "id_0e198f7845f5": {
       "display": "ho***zz",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:01:42.705Z",
-      "lastSentDate": "2026-12-27",
-      "lastSentAt": "2026-12-26T20:01:42.705Z",
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:02:20.916Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:02:20.916Z",
       "lastStatus": "sent",
-      "totalSentCount": 21,
+      "totalSentCount": 22,
       "error": null
     },
     "id_13805337709f": {
       "display": "ng***08",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:02:31.820Z",
-      "lastSentDate": "2026-12-27",
-      "lastSentAt": "2026-12-26T20:02:31.820Z",
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:01:57.832Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:01:57.832Z",
       "lastStatus": "sent",
-      "totalSentCount": 21,
+      "totalSentCount": 22,
       "error": null
     },
     "id_eeb936d16ea0": {
       "display": "_.***__",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:01:58.397Z",
-      "lastSentDate": "2026-12-27",
-      "lastSentAt": "2026-12-26T20:01:58.397Z",
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:02:10.715Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:02:10.715Z",
       "lastStatus": "sent",
-      "totalSentCount": 22,
+      "totalSentCount": 23,
       "error": null
     },
     "id_087b00e07f83": {
@@ -78,26 +78,36 @@
     },
     "id_b51988cf323d": {
       "display": "he***in",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:02:13.958Z",
-      "lastSentDate": "2026-12-27",
-      "lastSentAt": "2026-12-26T20:02:13.958Z",
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:01:30.233Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:01:30.233Z",
       "lastStatus": "sent",
-      "totalSentCount": 21,
+      "totalSentCount": 22,
       "error": null
     },
     "id_acfe8450840b": {
       "display": "h**l",
-      "lastAttemptDate": "2026-12-27",
-      "lastAttemptAt": "2026-12-26T20:06:24.730Z",
-      "lastSentDate": "2026-12-24",
-      "lastSentAt": "2026-12-23T20:01:26.620Z",
-      "lastStatus": "not_found",
-      "totalSentCount": 18,
-      "error": "Conversation not found in inbox"
+      "lastAttemptDate": "2026-12-28",
+      "lastAttemptAt": "2026-12-27T20:01:16.292Z",
+      "lastSentDate": "2026-12-28",
+      "lastSentAt": "2026-12-27T20:01:16.292Z",
+      "lastStatus": "sent",
+      "totalSentCount": 19,
+      "error": null
     }
   },
   "dailySummary": [
+    {
+      "date": "2026-12-28",
+      "outcome": "ok",
+      "sent": 7,
+      "skipped": 0,
+      "failed": 0,
+      "notFound": 0,
+      "total": 7,
+      "updatedAt": "2026-12-27T20:02:33.755Z"
+    },
     {
       "date": "2026-12-27",
       "outcome": "partial",
@@ -227,16 +237,6 @@
       "notFound": 0,
       "total": 8,
       "updatedAt": "2026-12-14T20:02:41.335Z"
-    },
-    {
-      "date": "2026-12-14",
-      "outcome": "ok",
-      "sent": 8,
-      "skipped": 0,
-      "failed": 0,
-      "notFound": 0,
-      "total": 8,
-      "updatedAt": "2026-12-13T20:02:57.327Z"
     }
   ]
 }
